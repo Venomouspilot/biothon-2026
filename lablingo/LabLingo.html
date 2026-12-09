@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LabLingo — Lab reports in plain language</title>
+<meta name="claude:search" content="LabLingo is a medical report analyzer that explains each term on a sample lab report in plain language, with numbered citations to MedlinePlus. Visitors pick a synthetic blood report or paste their own, tap a test to see what it measures and where the value sits against the printed range, and can ask questions that are answered only from a trusted library or politely refused. Looks like an annotated paper lab printout beside a friendly explanation card; a retrieval-augmented (RAG) health literacy tool.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: soft, friendly clinic app; calm pastel panels with confident black accents
+   IDEA: the reference health app, laid out for a desktop: tiles, pill rows, round buttons
+   PICTURE: the report as pill rows beside a lavender and deep-blue explanation card
+   COLOUR and TYPE: misty blue ground; pastel blue and lavender panels, deep blue strip, black accents; Urbanist
+   LAYOUT: top bar with pill tabs; big title; sample tiles; report left, explanation right; stacks under 920px */
+:root{
+  --bg:#e8eef4; --card:#ffffff; --soft:#f1f5f8; --soft2:#f6f8fb;
+  --ink:#101418; --ink2:#4f5a66; --ink3:#87929e; --line:#e1e8ee; --line2:#d2dbe3;
+  --blue:#b4d9e8; --blue-2:#dceff7; --blue-deep:#4a8aa3; --blue-deeper:#3b7690; --blue-ink:#1b4b5d;
+  --lav:#d6c8f7; --lav-2:#efe9fe; --lav-deep:#7b5fe0; --lav-ink:#4a33a6;
+  --red:#ef4b57;
+  --brand:#101418; --brand-ink:#101418; --brand-soft:var(--blue-2);
+  --hl:var(--lav-2); --hl-soft:var(--lav-2);
+  --up:#5b3fc4; --up-soft:#e7defd; --dn:#1b4b5d; --dn-soft:#cfe7f2; --ok:#3b7690; --ok-soft:#ffffff;
+  --cite:#ffffff; --cite-soft:#101418; --stop:#c23a46; --stop-soft:#fde6e8;
+  --serif:"Urbanist",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --sans:"Urbanist",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --shadow:0 1px 2px rgba(16,20,24,.04),0 14px 34px -20px rgba(16,20,24,.28);
+  --hatch:repeating-linear-gradient(135deg,rgba(16,20,24,.85) 0 2px,transparent 2px 7px);
+}
+*{box-sizing:border-box;min-width:0}
+html{color-scheme:light}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip;font-weight:500}
+h1,h2,h3,h4{margin:0;line-height:1.15;letter-spacing:-.01em}
+p{margin:0}
+a{color:var(--blue-deeper);font-weight:700}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #9ccbe0;outline-offset:2px;border-radius:10px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 clamp(14px,3vw,32px)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@keyframes fadein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ---------- top bar ---------- */
+header{padding:20px 0 16px}
+.top{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:16px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:52px;height:52px;border-radius:50%;background:var(--card);display:grid;place-items:center;box-shadow:var(--shadow);flex:none}
+.logo svg{stroke:var(--blue-deeper)}
+.brand h1{font-size:23px;font-weight:800}
+.brand small{display:block;color:var(--ink3);font-size:13px;font-weight:600}
+nav{justify-self:center;display:flex;gap:4px;background:var(--card);padding:5px;border-radius:999px;box-shadow:var(--shadow);overflow-x:auto;max-width:100%}
+nav button{all:unset;cursor:pointer;white-space:nowrap;padding:10px 18px;font-size:14.5px;font-weight:700;color:var(--ink2);border-radius:999px;transition:background .2s,color .2s}
+nav button:hover{color:var(--ink);background:var(--soft)}
+nav button[aria-selected=true]{background:var(--ink);color:#fff}
+nav button:focus-visible{outline:3px solid #9ccbe0;outline-offset:-3px}
+.rule{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--ink);background:var(--card);padding:9px 14px 9px 10px;border-radius:999px;box-shadow:var(--shadow);white-space:nowrap}
+.rule svg{width:26px;height:26px;padding:5px;border-radius:50%;background:var(--blue-2);color:var(--blue-ink);flex:none}
+@media (max-width:1060px){.top{grid-template-columns:1fr auto}nav{grid-column:1 / -1;justify-self:stretch;order:3}}
+@media (max-width:560px){.rule{display:none}.top{grid-template-columns:1fr}}
+
+/* ---------- page ---------- */
+main{padding:28px 0 44px}
+[role=tabpanel]{display:none}
+[role=tabpanel].on{display:block;animation:fadein .35s ease}
+.intro{display:flex;justify-content:space-between;align-items:end;gap:20px;flex-wrap:wrap;margin-bottom:22px}
+.intro h2{font:800 clamp(32px,4vw,48px)/1.02 var(--serif);letter-spacing:-.025em;max-width:640px;text-wrap:balance}
+.intro p{color:var(--ink2);max-width:640px;margin-top:10px;font-size:16.5px}
+.steps{display:flex;gap:8px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:var(--ink);background:var(--card);padding:6px 14px 6px 6px;border-radius:999px;box-shadow:var(--shadow)}
+.step b{width:28px;height:28px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:13px}
+
+/* sample tiles */
+.picker{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:22px}
+@media (max-width:1000px){.picker{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:560px){.picker{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pick{all:unset;cursor:pointer;position:relative;overflow:hidden;background:var(--card);border-radius:26px;padding:16px;display:flex;flex-direction:column;gap:14px;min-height:118px;box-shadow:var(--shadow);transition:transform .2s,background .25s}
+.pick:hover{transform:translateY(-2px)}
+.pick[aria-pressed=true]{background:var(--blue)}
+.pick[data-id=lipid][aria-pressed=true],.pick[data-id=thyroid][aria-pressed=true]{background:var(--lav)}
+.pick:focus-visible{outline:3px solid #9ccbe0}
+.pick .ic{width:46px;height:46px;border-radius:50%;background:var(--soft);display:grid;place-items:center;color:var(--ink);flex:none;transition:background .25s}
+.pick[aria-pressed=true] .ic{background:#fff}
+.pick b{display:block;font-size:16px;font-weight:800;line-height:1.2}
+.pick .sub{display:block;font-size:12.5px;color:var(--ink2);font-weight:600;line-height:1.35;margin-top:3px}
+
+/* paste */
+.paste{display:none;background:var(--card);border-radius:28px;padding:22px 24px;margin-bottom:22px;box-shadow:var(--shadow)}
+.paste.on{display:block;animation:fadein .3s ease}
+.paste h3{font:800 21px var(--serif)}
+.paste textarea{width:100%;min-height:170px;margin-top:12px;font:14px/1.55 var(--mono);padding:14px 16px;border:1px solid var(--line);border-radius:18px;background:var(--soft2);color:var(--ink);resize:vertical}
+.paste textarea:focus{outline:3px solid #9ccbe0;border-color:var(--blue-deep)}
+.prow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.btn{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;font-size:14.5px;font-weight:700;background:var(--card);color:var(--ink);border:1px solid var(--line2);box-sizing:border-box;transition:background .2s,border-color .2s,transform .15s}
+.btn:hover{border-color:var(--ink3);background:var(--soft2)}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.pri:hover{background:#2a3038}
+.btn:focus-visible{outline:3px solid #9ccbe0;outline-offset:2px}
+.note{font-size:13.5px;color:var(--ink2);display:flex;gap:8px;align-items:flex-start}
+.err{color:var(--stop);font-size:13.5px;font-weight:700;margin-top:8px}
+
+/* ---------- report sheet ---------- */
+.work{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:22px;align-items:start}
+@media (max-width:920px){.work{grid-template-columns:minmax(0,1fr)}}
+.sheet{background:var(--card);border-radius:30px;padding:10px 10px 4px;box-shadow:var(--shadow)}
+.shead{position:relative;overflow:hidden;background:var(--blue);border-radius:24px;padding:20px 22px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.shead::after{content:"";position:absolute;right:-40px;bottom:-60px;width:170px;height:170px;border-radius:50%;background:var(--hatch);opacity:.12;pointer-events:none}
+.shead .lab{font:700 11.5px var(--sans);color:var(--blue-ink);letter-spacing:.02em}
+.shead h3{font:800 26px/1.15 var(--serif);margin-top:4px}
+.shead .who{font-size:14px;color:var(--blue-ink);font-weight:600;margin-top:2px}
+.stamp{position:relative;z-index:1;font:800 11.5px/1.25 var(--sans);color:var(--ink);background:#fff;border-radius:16px;padding:8px 12px;text-align:center;white-space:nowrap;transform:rotate(-2deg);box-shadow:0 8px 18px -12px rgba(16,20,24,.5)}
+.summary{display:flex;gap:8px;flex-wrap:wrap;padding:14px 12px 8px}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;background:var(--soft);color:var(--ink2)}
+.chip b{color:var(--ink);font-weight:800}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.cols,.trow{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.1fr) 140px;gap:10px;align-items:center}
+.cols{padding:8px 26px 6px;font-size:12px;font-weight:700;color:var(--ink3)}
+.trow{all:unset;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.1fr) 140px;gap:10px;align-items:center;box-sizing:border-box;width:calc(100% - 12px);margin:0 6px 7px;padding:12px 18px;border-radius:20px;background:var(--soft2);border:1.5px solid transparent;cursor:pointer;transition:background .2s,border-color .2s,box-shadow .2s,transform .15s}
+.trow:hover{background:#fff;border-color:var(--line);box-shadow:0 8px 20px -14px rgba(16,20,24,.35)}
+.trow[aria-current=true]{background:var(--lav-2);border-color:var(--lav)}
+.trow:focus-visible{outline:3px solid #9ccbe0;outline-offset:1px}
+.trow.unk{cursor:default;opacity:.62}
+.trow.unk:hover{background:var(--soft2);border-color:transparent;box-shadow:none}
+.tname{font-weight:800;font-size:15px;line-height:1.3}
+.tname small{display:block;font-weight:600;color:var(--ink3);font-size:12.5px}
+.tval{font:800 18px var(--sans);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tval small{font:600 12px var(--sans);color:var(--ink3);margin-left:4px}
+.trng{font:600 13.5px var(--sans);color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
+.st{justify-self:start;font-size:12.5px;font-weight:800;padding:6px 12px;border-radius:999px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.st.ok{background:#fff;color:var(--ok);box-shadow:inset 0 0 0 1.5px var(--blue)}
+.st.high{background:var(--up-soft);color:var(--up)}
+.st.low{background:var(--dn-soft);color:var(--dn)}
+.st.none{background:var(--soft);color:var(--ink3)}
+.sfoot{padding:10px 16px 16px;font-size:13px;color:var(--ink2);font-weight:600}
+.gloss{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.gbtn{all:unset;cursor:pointer;font-size:13px;font-weight:700;padding:7px 14px;border-radius:999px;background:var(--card);border:1.5px solid var(--line2);color:var(--ink);transition:background .2s,border-color .2s}
+.gbtn:hover{background:var(--lav-2);border-color:var(--lav)}
+.gbtn:focus-visible{outline:3px solid #9ccbe0}
+@media (max-width:640px){
+  .cols{display:none}
+  .trow{grid-template-columns:minmax(0,1fr) auto;row-gap:4px;padding:12px 14px}
+  .trow .trng{grid-column:1}
+  .trow .st{grid-column:2;grid-row:1;justify-self:end}
+  .trow .tval{grid-column:2;grid-row:2;justify-self:end}
+}
+
+/* ---------- explanation card ---------- */
+.explain{position:sticky;top:14px;background:var(--card);border-radius:30px;padding:10px 10px 18px;box-shadow:var(--shadow);animation:fadein .35s ease}
+@media (max-width:920px){.explain{position:static}}
+.empty{text-align:center;padding:34px 16px;color:var(--ink2)}
+.empty svg{margin:0 auto 12px;display:block;width:76px;height:76px;padding:16px;border-radius:50%;background:var(--blue-2);stroke:var(--blue-deeper)}
+.empty h3{font:800 21px var(--serif);color:var(--ink);margin-bottom:6px}
+.ehead{position:relative;overflow:hidden;background:var(--lav);border-radius:24px;padding:20px 22px}
+.ehead::after{content:"";position:absolute;right:-30px;top:-50px;width:150px;height:150px;border-radius:50%;background:var(--hatch);opacity:.1;pointer-events:none}
+.eyebrow{display:inline-block;font-size:12px;font-weight:800;color:var(--lav-ink);background:rgba(255,255,255,.65);padding:4px 10px;border-radius:999px}
+.ehead h3{font:800 28px/1.1 var(--serif);margin-top:10px;letter-spacing:-.02em}
+.ehead h3 span{color:var(--lav-ink)!important;font-weight:600!important}
+.aka{font-size:13px;color:var(--lav-ink);font-weight:600;margin-top:6px}
+.vbox{margin-top:8px;background:linear-gradient(135deg,var(--blue-deep),var(--blue-deeper));color:#fff;border-radius:24px;padding:18px 20px;box-shadow:0 14px 30px -18px rgba(59,118,144,.9)}
+.vline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.vline .big{font:800 44px/1 var(--sans);letter-spacing:-.03em}
+.vline .unit{font:700 15px var(--sans);color:rgba(255,255,255,.8)}
+.vbox .st{margin-left:auto;align-self:center}
+.vbox .st.ok{box-shadow:none}
+.bar{position:relative;height:14px;border-radius:999px;background:rgba(255,255,255,.22);margin:20px 6px 6px;overflow:visible}
+.bar .band{position:absolute;top:0;bottom:0;background:#fff;border-radius:999px;opacity:.95}
+.bar .mk{position:absolute;top:50%;width:24px;height:24px;border-radius:50%;background:var(--ink);border:4px solid #fff;transform:translate(-50%,-50%);transition:left .4s cubic-bezier(.2,.7,.2,1);box-shadow:0 4px 10px rgba(0,0,0,.3)}
+.blab{position:relative;height:18px;font:700 12px var(--sans);color:rgba(255,255,255,.85);margin:2px 6px 0}
+.blab span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.vsay{font-size:14px;color:rgba(255,255,255,.92);margin-top:10px;font-weight:500}
+.vsay b{color:#fff;font-weight:800}
+.vsay span{color:rgba(255,255,255,.7)!important}
+.sec{margin-top:18px;padding:0 12px}
+.sec h4{font:800 16.5px var(--sans);display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.sec h4 .dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--ink);color:#fff;flex:none;font-size:13px}
+.sec p{font-size:15.5px;line-height:1.65;color:#262d35}
+.sec p+p{margin-top:8px}
+.cite{all:unset;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:21px;height:21px;margin-left:5px;border-radius:50%;background:var(--ink);color:#fff;font:800 11px var(--sans);vertical-align:2px;transition:background .2s,transform .15s}
+.cite:hover{background:var(--lav-deep);transform:scale(1.1)}
+.cite:focus-visible{outline:2px solid var(--lav-deep)}
+.qs{margin:6px 0 0;padding:0;list-style:none;font-size:15px}
+.qs li{margin:6px 0;padding:10px 14px;border-radius:16px;background:var(--soft2);font-weight:600}
+.srcs{margin:8px 0 0;padding:0;list-style:none;font-size:14px}
+.srcs li{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:14px;transition:background .3s}
+.srcs li.flash{background:var(--lav-2)}
+.srcs .n{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--lav);color:var(--lav-ink);font-weight:800;font-size:12px;min-width:24px;flex:none}
+details.how{margin:16px 12px 0;border-radius:18px;padding:12px 16px;background:var(--soft2)}
+details.how summary{cursor:pointer;font-size:14px;font-weight:800;color:var(--ink)}
+details.how ol{margin:10px 0 0;padding-left:18px;font-size:13px;color:var(--ink2)}
+details.how li{margin:5px 0}
+details.how code{font-size:12px;background:#fff;padding:1px 6px;border-radius:6px}
+.used{font-size:11px;font-weight:800;color:var(--blue-ink);background:var(--blue-2);padding:1px 7px;border-radius:999px;margin-left:5px}
+.disc{margin:16px 12px 0;font-size:12.5px;color:var(--ink3);display:flex;gap:8px;align-items:flex-start;font-weight:600}
+.missing{font-size:14px;color:var(--ink2);background:var(--soft2);border-radius:16px;padding:12px 14px}
+
+/* ---------- ask ---------- */
+.askwrap{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:22px;align-items:start}
+@media (max-width:920px){.askwrap{grid-template-columns:minmax(0,1fr)}}
+.askcard{background:var(--card);border-radius:30px;padding:24px;box-shadow:var(--shadow)}
+.askcard > h3{font:800 23px var(--serif)}
+.askform{display:flex;gap:8px;margin-top:14px;background:var(--soft2);border:1px solid var(--line);border-radius:999px;padding:5px}
+.askform input{flex:1;min-height:46px;font:600 16px var(--sans);padding:0 16px;border:0;background:transparent;color:var(--ink)}
+.askform input:focus{outline:none}
+.askform:focus-within{outline:3px solid #9ccbe0}
+.tries{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.lead{font:800 12.5px var(--sans);color:var(--ink3);margin-top:20px}
+.answer{animation:fadein .35s ease}
+.answer .tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;padding:6px 12px;border-radius:999px}
+.tag.ans{background:var(--blue-2);color:var(--blue-ink)} .tag.abs{background:var(--soft);color:var(--ink2)} .tag.ref{background:var(--stop-soft);color:var(--stop)}
+.answer h3{margin-top:12px}
+.answer .ehead{margin-top:12px}
+.answer .sec{padding:0}
+.answer details.how,.answer .disc{margin-left:0;margin-right:0}
+.covers{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+
+/* ---------- how it works ---------- */
+.pipe{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}
+@media (max-width:860px){.pipe{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.pipe{grid-template-columns:minmax(0,1fr)}}
+.pstep{position:relative;overflow:hidden;background:var(--blue);border-radius:26px;padding:18px 20px 22px;box-shadow:var(--shadow)}
+.pstep:nth-child(2){background:var(--lav)}
+.pstep:nth-child(3){background:var(--card)}
+.pstep:nth-child(4){background:var(--ink);color:#fff}
+.pstep:nth-child(4) p{color:rgba(255,255,255,.78)}
+.pstep::after{content:"";position:absolute;right:-58px;bottom:-62px;width:110px;height:110px;border-radius:50%;background:var(--hatch);opacity:.14;pointer-events:none}
+.pstep:nth-child(4)::after{background:repeating-linear-gradient(135deg,rgba(255,255,255,.9) 0 2px,transparent 2px 7px)}
+.pstep .num{font:800 12px var(--sans);color:var(--ink);background:#fff;border-radius:999px;padding:4px 11px}
+.pstep h3{font:800 19px var(--serif);margin:14px 0 6px}
+.pstep p{font-size:14px;color:var(--ink2);font-weight:500;position:relative;z-index:1}
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+@media (max-width:1000px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.kpi{background:var(--card);border-radius:24px;padding:16px 18px;box-shadow:var(--shadow)}
+.kpi:nth-child(2){background:var(--blue-2)} .kpi:nth-child(4){background:var(--lav-2)}
+.kpi .l{font-size:13px;color:var(--ink2);font-weight:700}
+.kpi .v{font:800 clamp(30px,3.4vw,40px)/1.05 var(--serif);margin-top:6px;letter-spacing:-.03em}
+.kpi .s{font-size:12.5px;color:var(--ink3);font-weight:600;margin-top:2px}
+.block{background:var(--card);border-radius:28px;padding:22px 24px;margin-top:18px;box-shadow:var(--shadow)}
+.block h3{font:800 21px var(--serif);margin-bottom:4px}
+.block .sub{font-size:14px;color:var(--ink2);margin-bottom:12px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:separate;border-spacing:0 6px;font-size:14px}
+th,td{text-align:left;padding:10px 12px;vertical-align:top}
+td{background:var(--soft2)}
+td:first-child{border-radius:14px 0 0 14px} td:last-child{border-radius:0 14px 14px 0}
+th{font-size:12px;color:var(--ink3);font-weight:800;padding-bottom:2px}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+.pass{color:var(--blue-deeper);font-weight:800} .fail{color:var(--stop);font-weight:800}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+@media (max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.lim{margin:8px 0 0;padding:0;list-style:none;font-size:14.5px}
+.lim li{margin:6px 0;padding:10px 14px;border-radius:14px;background:var(--soft2)}
+.muted{color:var(--ink3)}
+footer{color:var(--ink2);font-size:13px;font-weight:600;padding:20px 0 30px}
+/* ---------- easy-to-use layer: bigger text, bigger targets, clearer steps ---------- */
+:root{--ink2:#333d48;--ink3:#56616d}
+body{font-size:18px}
+body.big main{zoom:1.16}
+.tright{display:flex;gap:10px;align-items:center;justify-self:end}
+.btn.bigt{min-height:46px;padding:0 16px;font-size:15px;gap:6px;box-shadow:var(--shadow);border-color:transparent}
+.btn.bigt[aria-pressed=true]{background:var(--ink);color:#fff}
+nav button{font-size:16.5px;padding:12px 22px}
+.brand small{font-size:14px}
+.rule{font-size:14px}
+@media (max-width:1060px){.tright .rule{display:none}}
+.hello{margin-bottom:18px}
+.hello h2{font:800 clamp(34px,4.4vw,52px)/1.04 var(--serif);letter-spacing:-.025em}
+.hello p{font-size:20px;color:var(--ink2);margin-top:10px;font-weight:600}
+.bigsteps{list-style:none;margin:0 0 22px;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.bigsteps li{display:flex;align-items:center;gap:14px;background:var(--card);border-radius:22px;padding:14px 18px;font-size:18px;font-weight:800;color:var(--ink2);box-shadow:var(--shadow);transition:background .3s,color .3s}
+.bigsteps li b{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--soft);color:var(--ink);font-size:20px;flex:none;transition:background .3s,color .3s}
+.bigsteps li.on{background:var(--ink);color:#fff}
+.bigsteps li.on b{background:#fff;color:var(--ink)}
+.bigsteps li.done{background:var(--blue-2);color:var(--blue-ink)}
+.bigsteps li.done b{background:var(--blue-deep);color:#fff}
+@media (max-width:640px){.bigsteps{grid-template-columns:minmax(0,1fr)}.bigsteps li{padding:10px 14px}}
+.upload{background:var(--card);border-radius:32px;padding:26px 28px;box-shadow:var(--shadow);scroll-margin-top:16px}
+.uphead{display:flex;align-items:center;gap:16px}
+.upic{width:62px;height:62px;border-radius:50%;background:var(--blue);color:var(--blue-ink);display:grid;place-items:center;flex:none}
+.upic svg{width:30px;height:30px}
+.uphead h3{font:800 30px/1.1 var(--serif)}
+.uphead p{font-size:18px;color:var(--ink2);margin-top:4px;font-weight:600}
+.drop{margin-top:20px;border:2.5px dashed #8fbfd2;background:#f3fafd;border-radius:26px;padding:28px 20px;text-align:center;transition:background .2s,border-color .2s}
+.drop.over{background:var(--blue-2);border-color:var(--blue-deep)}
+.dropt{font-size:19px;font-weight:800;color:var(--ink)}
+.upbtns{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.btn.xl{min-height:62px;padding:0 30px;font-size:19px;font-weight:800;gap:10px}
+.btn.xl svg{width:24px;height:24px}
+.btn svg{width:20px;height:20px;flex:none}
+.hint{font-size:16px;color:var(--ink2);margin-top:14px;font-weight:600}
+.upload .paste{box-shadow:none;padding:0;margin:20px 0 0;border-radius:0;background:none}
+.plab{display:block;font-size:18px;font-weight:800}
+.paste textarea{font-size:17px;min-height:190px}
+.paste .prow{gap:12px}
+.err{font-size:17px;margin-top:12px}
+.err:empty{display:none}
+.safe{display:flex;gap:10px;align-items:center;margin-top:16px;font-size:16px;font-weight:700;color:var(--ink2)}
+.safe svg{width:24px;height:24px;flex:none;color:var(--blue-deeper)}
+.examples h3{font:800 25px var(--serif);margin:32px 0 14px}
+.picker{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1000px){.picker{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:480px){.picker{grid-template-columns:minmax(0,1fr)}}
+.pick{min-height:132px}
+.pick .ic{width:52px;height:52px}
+.pick .ic svg{width:24px;height:24px}
+.pick b{font-size:19px}
+.pick .sub{font-size:15px}
+.workwrap{scroll-margin-top:12px}
+.step2{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;background:var(--lav);border-radius:26px;padding:14px 16px 14px 18px;margin:34px 0 18px}
+.s2t{display:flex;align-items:center;gap:14px;font-size:20px;font-weight:600}
+.s2t b{width:46px;height:46px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-size:20px;flex:none}
+.s2t strong{font-weight:800}
+.step2 .btn{min-height:50px;font-size:16px;border-color:transparent}
+.summary .chip{font-size:15.5px;padding:8px 14px}
+.cols,.trow{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.1fr) 190px}
+.cols{font-size:14.5px}
+.trow{padding:15px 18px}
+.tname{font-size:18px}
+.tname small{font-size:15px}
+.tval{font-size:21px}
+.tval small{font-size:14px}
+.trng{font-size:16.5px}
+.st{font-size:15px;padding:8px 14px}
+.sfoot{font-size:16px}
+.gbtn{font-size:16px;padding:10px 16px}
+.empty h3{font-size:24px}
+.empty p{font-size:17px}
+.eyebrow{font-size:14px}
+.ehead h3{font-size:32px}
+.aka{font-size:15.5px}
+.vline .big{font-size:52px}
+.vline .unit{font-size:17px}
+.vsay{font-size:17px}
+.blab{font-size:14px;height:20px}
+.sec h4{font-size:20px}
+.sec h4 .dot{width:34px;height:34px;font-size:15px}
+.sec p{font-size:18.5px;line-height:1.7}
+.cite{width:25px;height:25px;font-size:12.5px}
+.qs{font-size:17.5px}
+.srcs{font-size:16.5px}
+.srcs .n{width:28px;height:28px;font-size:14px}
+details.how summary{font-size:16px}
+details.how ol{font-size:15px}
+.disc{font-size:15px}
+.missing{font-size:17px}
+@media (max-width:640px){.cols,.trow{grid-template-columns:minmax(0,1fr) auto}}
+/* ask + how */
+.askcard > h3{font-size:26px}
+.askform input{font-size:19px;min-height:54px}
+.askform .btn{min-height:54px;font-size:18px;padding:0 24px}
+.lead{font-size:15.5px}
+.note{font-size:16px}
+.answer .tag{font-size:15px}
+.intro p{font-size:18px}
+.pstep p{font-size:16px}
+.pstep h3{font-size:21px}
+.kpi .l{font-size:15px} .kpi .s{font-size:14px}
+.block .sub{font-size:16px}
+table{font-size:16px}
+th{font-size:14px}
+.lim{font-size:16.5px}
+footer{font-size:15px}
+@media (max-width:560px){.uphead h3{font-size:25px}.btn.xl{width:100%;justify-content:center}.upload{padding:20px 18px}}
+
+.top{grid-template-columns:1fr auto;row-gap:14px}
+.top nav{grid-column:1 / -1;justify-self:start;order:3}
+@media (max-width:1060px){.tright .rule{display:inline-flex}}
+@media (max-width:760px){.tright .rule{display:none}}
+@media (max-width:560px){.top{grid-template-columns:1fr auto}.top nav{justify-self:stretch}}
+@media (max-width:560px){nav button{padding:10px 13px;font-size:15px}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M14 3l5 5h-5z"/><path d="M8.5 9.5h3M8.5 13h5"/><path d="M14.5 15.5h6a1 1 0 0 1 1 1v3.2a1 1 0 0 1-1 1H18l-2 1.8v-1.8h-1.5a1 1 0 0 1-1-1v-3.2a1 1 0 0 1 1-1z"/></svg>
+      </div>
+      <div><h1>LabLingo</h1><small>Lab reports, explained in plain language</small></div>
+    </div>
+    <nav role="tablist" aria-label="Sections">
+      <button role="tab" id="t-report" aria-controls="p-report" aria-selected="true">My report</button>
+      <button role="tab" id="t-ask" aria-controls="p-ask" aria-selected="false">Ask a question</button>
+      <button role="tab" id="t-how" aria-controls="p-how" aria-selected="false">How it works</button>
+    </nav>
+    <div class="tright"><button class="btn bigt" id="bigText" aria-pressed="false"><span aria-hidden="true" style="font-size:.85em">A</span><span aria-hidden="true" style="font-size:1.2em">A</span> Larger text</button><span class="rule"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>Explains terms only. Never diagnoses.</span></div>
+  </div>
+</header>
+
+<main class="wrap">
+<section role="tabpanel" id="p-report" class="on" aria-labelledby="t-report">
+  <div class="hello">
+    <h2>Understand your lab report</h2>
+    <p>Add your report. Then tap any test to see what it means in plain words.</p>
+  </div>
+  <ol class="bigsteps" id="bigsteps" aria-label="Three steps">
+    <li data-s="1" class="on"><b>1</b><span>Add your report</span></li>
+    <li data-s="2"><b>2</b><span>Tap a test</span></li>
+    <li data-s="3"><b>3</b><span>Read what it means</span></li>
+  </ol>
+
+  <div class="upload" id="upload">
+    <div class="uphead"><span class="upic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg></span><div><h3>Add your report</h3><p>Choose a text file, or type the results in.</p></div></div>
+    <div class="drop" id="drop">
+      <p class="dropt">Drop your report file here, or use a button</p>
+      <div class="upbtns">
+        <label class="btn pri xl" for="pasteFile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>Choose a file</label>
+        <input type="file" id="pasteFile" accept=".txt,.csv,text/plain" class="sr">
+        <button class="btn xl" id="showPaste" data-id="paste" aria-expanded="false" aria-controls="paste"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>Type or paste text</button>
+      </div>
+      <p class="hint">Text files (.txt) work best. Nothing leaves this computer.</p>
+    </div>
+    <div class="paste" id="paste">
+      <label for="pasteText" class="plab">Type or paste your report, one test on each line</label>
+      <textarea id="pasteText" spellcheck="false" placeholder="Hemoglobin   13.1   g/dL   12.0 - 15.5&#10;Total Cholesterol   185   mg/dL   &lt; 200&#10;TSH   2.1   uIU/mL   0.4 - 4.0"></textarea>
+      <div class="prow"><button class="btn pri xl" id="pasteGo">Explain my report</button><button class="btn" id="pasteExample">Fill in an example</button></div>
+    </div>
+    <div class="err" id="pasteErr" role="alert"></div>
+    <p class="safe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg>For practice, use a sample or made-up report, not a real patient's records.</p>
+  </div>
+
+  <div class="examples">
+    <h3>No report handy? Try one of these</h3>
+    <div class="picker" id="picker" role="group" aria-label="Example reports"></div>
+  </div>
+
+  <div class="workwrap" id="workWrap" hidden>
+    <div class="step2"><div class="s2t"><b>2</b><span><strong>Tap any test</strong> to see what it means</span></div><button class="btn" id="again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Add a different report</button></div>
+    <div class="work">
+    <div>
+      <article class="sheet" id="sheet" aria-label="Lab report"></article>
+    </div>
+
+<aside class="explain" id="explain" aria-live="polite" aria-label="Explanation"></aside>
+  </div>
+  </div>
+</section>
+
+<section role="tabpanel" id="p-ask" aria-labelledby="t-ask">
+  <div class="intro">
+    <div>
+      <h2>Ask what a lab term means</h2>
+      <p>Answers come only from LabLingo's library of MedlinePlus passages, with sources. If something isn't in the library, it says so instead of guessing. Questions about diagnosis or treatment are for a doctor.</p>
+    </div>
+  </div>
+  <div class="askwrap">
+    <div class="askcard">
+      <h3>Your question</h3>
+      <form class="askform" id="askForm">
+        <label class="sr" for="askIn">Question</label>
+        <input id="askIn" autocomplete="off" placeholder="What does eGFR mean?">
+        <button class="btn pri" type="submit">Ask</button>
+      </form>
+      <div class="err" id="askErr" role="alert"></div>
+      <div class="lead">Try one</div>
+      <div class="tries" id="tries"></div>
+      <div class="lead">Good to know</div>
+      <p class="note" style="margin-top:6px">LabLingo is a research and learning tool. It explains general meanings of lab terms and never tells you what your own results mean for your health.</p>
+    </div>
+    <div class="askcard answer" id="answer" aria-live="polite"></div>
+  </div>
+</section>
+
+<section role="tabpanel" id="p-how" aria-labelledby="t-how">
+  <div class="intro"><div>
+    <h2>How LabLingo works, and how we test it</h2>
+    <p>Retrieval-augmented generation (RAG), built so it cannot make things up: every sentence it shows is a retrieved passage from a trusted source, and the tests below run live in your browser each time the page opens.</p>
+  </div></div>
+  <div class="pipe">
+    <div class="pstep"><span class="num">1 · Read</span><h3>Parse the report</h3><p>Each line is split into test name, result, unit and reference range. Names are matched against <span id="aliasN">many</span> known spellings, such as SGPT for ALT.</p></div>
+    <div class="pstep"><span class="num">2 · Retrieve</span><h3>Search the library</h3><p>A BM25 search engine ranks 143 short passages written from 33 MedlinePlus pages, and picks the best ones for that test and direction.</p></div>
+    <div class="pstep"><span class="num">3 · Compose</span><h3>Explain with sources</h3><p>The answer is assembled only from retrieved passages, each with a numbered citation. The one computed sentence compares the value with the range printed on the report.</p></div>
+    <div class="pstep"><span class="num">4 · Guard</span><h3>Refuse or abstain</h3><p>Diagnosis and treatment questions are refused. Questions the library can't answer get "not in the library", never a guess.</p></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="block">
+    <h3>Question test set</h3>
+    <div class="sub"><span id="qN"></span> questions with a known right behaviour: answer from the right term, abstain when the library has nothing, or refuse diagnosis and treatment.</div>
+    <div class="scroll"><table id="evalTable"></table></div>
+  </div>
+  <div class="two">
+    <div class="block">
+      <h3>Report parsing and retrieval</h3>
+      <div class="sub">For every test in the four sample reports, is the line read correctly, and is the top-ranked passage about the right test?</div>
+      <div class="scroll"><table id="retTable"></table></div>
+    </div>
+    <div class="block">
+      <h3>Trusted library</h3>
+      <div class="sub" id="libSub"></div>
+      <ul class="srcs" id="libList"></ul>
+    </div>
+  </div>
+  <div class="block">
+    <h3>Limitations</h3>
+    <ul class="lim">
+      <li>The library covers 44 common terms. Anything else gets "not in the library", by design.</li>
+      <li>Explanations are extractive: they reuse source passages rather than writing new sentences, so they read a little formally, but nothing is invented.</li>
+      <li>The parser expects one test per line, as on most printed reports. Scanned PDFs or photos are not supported.</li>
+      <li>Reference ranges come from the report itself; labs set different ranges.</li>
+      <li>English only, sample and synthetic reports only. It never diagnoses or recommends treatment.</li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap">LabLingo · Biothon 2026, AI Wing Lab, IIMT University · Source content paraphrased from <a href="https://medlineplus.gov/">MedlinePlus</a> (U.S. National Library of Medicine). For learning only: it does not diagnose, and it is not a substitute for a doctor.</div></footer>
+
+<script>
+const KB = {"sources":{"hgb":{"title":"Hemoglobin Test","url":"https://medlineplus.gov/lab-tests/hemoglobin-test/"},"cbc":{"title":"CBC blood test","url":"https://medlineplus.gov/ency/article/003642.htm"},"hct":{"title":"Hematocrit","url":"https://medlineplus.gov/ency/article/003646.htm"},"bct":{"title":"Blood Count Tests","url":"https://medlineplus.gov/bloodcounttests.html"},"wbc":{"title":"White Blood Count (WBC)","url":"https://medlineplus.gov/lab-tests/white-blood-count-wbc/"},"diff":{"title":"Blood Differential","url":"https://medlineplus.gov/lab-tests/blood-differential/"},"rbci":{"title":"Red Blood Cell (RBC) Indices","url":"https://medlineplus.gov/lab-tests/red-blood-cell-rbc-indices/"},"chol":{"title":"Cholesterol Levels","url":"https://medlineplus.gov/lab-tests/cholesterol-levels/"},"chol2":{"title":"Cholesterol Levels: What You Need to Know","url":"https://medlineplus.gov/cholesterollevelswhatyouneedtoknow.html"},"cholnum":{"title":"What do my cholesterol numbers mean?","url":"https://magazine.medlineplus.gov/multimedia/what-do-my-cholesterol-numbers-mean"},"ldl":{"title":"LDL test","url":"https://medlineplus.gov/ency/article/007811.htm"},"hdl":{"title":"HDL test","url":"https://medlineplus.gov/ency/article/007810.htm"},"tg":{"title":"Triglycerides Test","url":"https://medlineplus.gov/lab-tests/triglycerides-test/"},"glu":{"title":"Blood Glucose Test","url":"https://medlineplus.gov/lab-tests/blood-glucose-test/"},"a1c":{"title":"Hemoglobin A1C (HbA1c) Test","url":"https://medlineplus.gov/lab-tests/hemoglobin-a1c-hba1c-test/"},"crea":{"title":"Creatinine Test","url":"https://medlineplus.gov/lab-tests/creatinine-test/"},"gfr":{"title":"Estimated Glomerular Filtration Rate (eGFR) and GFR Tests","url":"https://medlineplus.gov/lab-tests/glomerular-filtration-rate-gfr-test/"},"bun":{"title":"BUN - blood test","url":"https://medlineplus.gov/ency/article/003474.htm"},"bmp":{"title":"Basic Metabolic Panel (BMP)","url":"https://medlineplus.gov/lab-tests/basic-metabolic-panel-bmp/"},"bmpency":{"title":"Basic metabolic panel","url":"https://medlineplus.gov/ency/article/003462.htm"},"lyte":{"title":"Electrolyte Panel","url":"https://medlineplus.gov/lab-tests/electrolyte-panel/"},"lytes2":{"title":"Electrolytes","url":"https://medlineplus.gov/ency/article/002350.htm"},"lft":{"title":"Liver Function Tests","url":"https://medlineplus.gov/lab-tests/liver-function-tests/"},"alt":{"title":"ALT Blood Test","url":"https://medlineplus.gov/lab-tests/alt-blood-test/"},"ast":{"title":"AST Test (MedlinePlus Connect)","url":"https://connect.medlineplus.gov/application?informationRecipient.languageCode.c=en&mainSearchCriteria.v.c=1920-8&mainSearchCriteria.v.cs=2.16.840.1.113883.6.1&mainSearchCriteria.v.dn=Aspartate+Aminotransferase+%28AST%29&severityObservation.interpretationCode.c="},"cmp":{"title":"Comprehensive Metabolic Panel (CMP)","url":"https://medlineplus.gov/lab-tests/comprehensive-metabolic-panel-cmp/"},"bili":{"title":"Bilirubin - urine","url":"https://medlineplus.gov/ency/article/003595.htm"},"tsh":{"title":"TSH test","url":"https://medlineplus.gov/ency/article/003684.htm"},"t4":{"title":"Thyroxine (T4) Test","url":"https://medlineplus.gov/lab-tests/thyroxine-t4-test/"},"thy":{"title":"Thyroid Tests","url":"https://medlineplus.gov/thyroidtests.html"},"vitd":{"title":"25-hydroxy vitamin D test","url":"https://medlineplus.gov/ency/article/003569.htm"},"fer":{"title":"Ferritin Blood Test","url":"https://medlineplus.gov/lab-tests/ferritin-blood-test/"},"blood":{"title":"What You Need to Know About Blood Testing","url":"https://medlineplus.gov/lab-tests/what-you-need-to-know-about-blood-testing/"}},"terms":[{"id":"hemoglobin","name":"Hemoglobin","short":"Hb","group":"Blood count","aliases":["hemoglobin","haemoglobin","hb","hgb","hemoglobin hb","hemoglobin hgb"],"passages":["hemoglobin.what.0","hemoglobin.why.1","hemoglobin.low.2","hemoglobin.high.3","hemoglobin.note.4"],"general":false},{"id":"hematocrit","name":"Hematocrit","short":"HCT","group":"Blood count","aliases":["hematocrit","haematocrit","hct","pcv","packed cell volume","hematocrit hct"],"passages":["hematocrit.what.0","hematocrit.why.1","hematocrit.low.2","hematocrit.high.3","hematocrit.note.4"],"general":false},{"id":"rbc","name":"Red blood cell count","short":"RBC","group":"Blood count","aliases":["rbc","rbc count","red blood cell count","red blood cells","red cell count","erythrocytes","erythrocyte count","total rbc count","total rbc"],"passages":["rbc.what.0","rbc.why.1","rbc.low.2","rbc.high.3","rbc.note.4"],"general":false},{"id":"wbc","name":"White blood cell count","short":"WBC","group":"Blood count","aliases":["wbc","wbc count","white blood cell count","white blood cells","white cell count","total leucocyte count","total leukocyte count","tlc","leukocyte count","leucocyte count","total wbc count","total wbc"],"passages":["wbc.what.0","wbc.why.1","wbc.high.2","wbc.low.3","wbc.note.4"],"general":false},{"id":"platelets","name":"Platelet count","short":"PLT","group":"Blood count","aliases":["platelet count","platelets","plt","platelet","thrombocytes","platelet count plt"],"passages":["platelets.what.0","platelets.why.1","platelets.low.2","platelets.high.3","platelets.note.4"],"general":false},{"id":"mcv","name":"Mean corpuscular volume","short":"MCV","group":"Blood count","aliases":["mcv","mean corpuscular volume","mean cell volume","mean corpuscular volume mcv"],"passages":["mcv.what.0","mcv.why.1","mcv.low.2","mcv.high.3"],"general":false},{"id":"mch","name":"Mean corpuscular hemoglobin","short":"MCH","group":"Blood count","aliases":["mch","mean corpuscular hemoglobin","mean cell hemoglobin","mean corpuscular hemoglobin mch"],"passages":["mch.what.0","mch.why.1"],"general":false},{"id":"mchc","name":"Mean corpuscular hemoglobin concentration","short":"MCHC","group":"Blood count","aliases":["mchc","mean corpuscular hemoglobin concentration","mean cell hemoglobin concentration"],"passages":["mchc.what.0","mchc.why.1"],"general":false},{"id":"neutrophils","name":"Neutrophils","short":"Neut","group":"Blood count","aliases":["neutrophils","neutrophil","neutrophils %","polymorphs","segmented neutrophils"],"passages":["neutrophils.what.0","neutrophils.why.1"],"general":false},{"id":"lymphocytes","name":"Lymphocytes","short":"Lymph","group":"Blood count","aliases":["lymphocytes","lymphocyte","lymphocytes %","lymphs"],"passages":["lymphocytes.what.0","lymphocytes.why.1"],"general":false},{"id":"total_chol","name":"Total cholesterol","short":"TC","group":"Cholesterol","aliases":["total cholesterol","cholesterol total","cholesterol","serum cholesterol","cholesterol serum","t cholesterol"],"passages":["total_chol.what.0","total_chol.why.1","total_chol.high.2","total_chol.note.3"],"general":false},{"id":"ldl","name":"LDL cholesterol","short":"LDL","group":"Cholesterol","aliases":["ldl","ldl cholesterol","ldl c","ldl-c","ldl cholesterol calculated","low density lipoprotein","ldl direct","cholesterol ldl"],"passages":["ldl.what.0","ldl.why.1","ldl.high.2","ldl.note.3"],"general":false},{"id":"hdl","name":"HDL cholesterol","short":"HDL","group":"Cholesterol","aliases":["hdl","hdl cholesterol","hdl c","hdl-c","high density lipoprotein","cholesterol hdl","hdl direct"],"passages":["hdl.what.0","hdl.why.1","hdl.low.2","hdl.note.3"],"general":false},{"id":"triglycerides","name":"Triglycerides","short":"TG","group":"Cholesterol","aliases":["triglycerides","triglyceride","tg","trig","trigs","serum triglycerides"],"passages":["triglycerides.what.0","triglycerides.why.1","triglycerides.high.2","triglycerides.note.3"],"general":false},{"id":"glucose","name":"Blood glucose (fasting)","short":"FBS","group":"Blood sugar","aliases":["fasting glucose","glucose fasting","fasting blood sugar","fbs","fasting plasma glucose","fpg","glucose","blood glucose","blood sugar","glucose fasting fbs","plasma glucose fasting","blood sugar fasting"],"passages":["glucose.what.0","glucose.why.1","glucose.high.2","glucose.low.3","glucose.note.4"],"general":false},{"id":"hba1c","name":"Hemoglobin A1C","short":"HbA1c","group":"Blood sugar","aliases":["hba1c","hemoglobin a1c","haemoglobin a1c","a1c","glycated hemoglobin","glycosylated hemoglobin","glycated haemoglobin","hb a1c","hba1c glycated hemoglobin"],"passages":["hba1c.what.0","hba1c.why.1","hba1c.high.2","hba1c.note.3"],"general":false},{"id":"creatinine","name":"Creatinine","short":"Creat","group":"Kidney","aliases":["creatinine","serum creatinine","s creatinine","creatinine serum","creat","s. creatinine"],"passages":["creatinine.what.0","creatinine.why.1","creatinine.high.2","creatinine.low.3","creatinine.note.4"],"general":false},{"id":"bun","name":"Blood urea nitrogen","short":"BUN","group":"Kidney","aliases":["bun","blood urea nitrogen","urea nitrogen","bun blood urea nitrogen","serum urea nitrogen"],"passages":["bun.what.0","bun.why.1","bun.high.2","bun.note.3"],"general":false},{"id":"egfr","name":"Estimated glomerular filtration rate","short":"eGFR","group":"Kidney","aliases":["egfr","estimated gfr","gfr","e gfr","egfr estimated glomerular filtration rate","estimated glomerular filtration rate"],"passages":["egfr.what.0","egfr.why.1","egfr.low.2","egfr.note.3"],"general":false},{"id":"sodium","name":"Sodium","short":"Na","group":"Electrolytes","aliases":["sodium","na","serum sodium","sodium na","na+"],"passages":["sodium.what.0","sodium.why.1","sodium.note.2"],"general":false},{"id":"potassium","name":"Potassium","short":"K","group":"Electrolytes","aliases":["potassium","k","serum potassium","potassium k","k+"],"passages":["potassium.what.0","potassium.why.1","potassium.note.2"],"general":false},{"id":"chloride","name":"Chloride","short":"Cl","group":"Electrolytes","aliases":["chloride","cl","serum chloride","chloride cl"],"passages":["chloride.what.0","chloride.note.1"],"general":false},{"id":"calcium","name":"Calcium","short":"Ca","group":"Electrolytes","aliases":["calcium","ca","serum calcium","calcium total","total calcium"],"passages":["calcium.what.0","calcium.why.1","calcium.high.2"],"general":false},{"id":"alt","name":"Alanine transaminase","short":"ALT","group":"Liver","aliases":["alt","sgpt","alt sgpt","sgpt alt","alanine aminotransferase","alanine transaminase","alt alanine aminotransferase"],"passages":["alt.what.0","alt.why.1","alt.high.2","alt.note.3"],"general":false},{"id":"ast","name":"Aspartate aminotransferase","short":"AST","group":"Liver","aliases":["ast","sgot","ast sgot","sgot ast","aspartate aminotransferase","aspartate transaminase","ast aspartate aminotransferase"],"passages":["ast.what.0","ast.why.1","ast.high.2","ast.note.3"],"general":false},{"id":"alp","name":"Alkaline phosphatase","short":"ALP","group":"Liver","aliases":["alp","alkaline phosphatase","alk phos","alkaline phosphatase alp","sap","serum alkaline phosphatase"],"passages":["alp.what.0","alp.high.1","alp.note.2"],"general":false},{"id":"bilirubin","name":"Bilirubin (total)","short":"T Bil","group":"Liver","aliases":["bilirubin","total bilirubin","bilirubin total","t bilirubin","serum bilirubin","bilirubin t","tbil","bilirubin total serum"],"passages":["bilirubin.what.0","bilirubin.what.1","bilirubin.why.2","bilirubin.high.3","bilirubin.note.4"],"general":false},{"id":"albumin","name":"Albumin","short":"Alb","group":"Liver","aliases":["albumin","serum albumin","albumin serum","alb"],"passages":["albumin.what.0","albumin.why.1","albumin.low.2"],"general":false},{"id":"total_protein","name":"Total protein","short":"TP","group":"Liver","aliases":["total protein","protein total","serum protein","total serum protein","tp","protein"],"passages":["total_protein.what.0","total_protein.note.1"],"general":false},{"id":"tsh","name":"Thyroid-stimulating hormone","short":"TSH","group":"Thyroid","aliases":["tsh","thyroid stimulating hormone","thyroid-stimulating hormone","tsh ultrasensitive","ultrasensitive tsh","s tsh","tsh thyroid stimulating hormone"],"passages":["tsh.what.0","tsh.why.1","tsh.high.2","tsh.low.3","tsh.note.4"],"general":false},{"id":"free_t4","name":"Free thyroxine","short":"Free T4","group":"Thyroid","aliases":["free t4","ft4","t4 free","free thyroxine","thyroxine free","thyroxine","t4","total t4","free t4 ft4"],"passages":["free_t4.what.0","free_t4.why.1","free_t4.high.2","free_t4.low.3","free_t4.note.4"],"general":false},{"id":"vitamin_d","name":"Vitamin D (25-hydroxy)","short":"Vit D","group":"Vitamins and iron","aliases":["vitamin d","25 oh vitamin d","25-oh vitamin d","25 hydroxy vitamin d","25-hydroxy vitamin d","vit d","vitamin d 25 oh","vitamin d 25 hydroxy","25 oh vit d","vitamin d3","vitamin d total"],"passages":["vitamin_d.what.0","vitamin_d.why.1","vitamin_d.low.2","vitamin_d.high.3"],"general":false},{"id":"ferritin","name":"Ferritin","short":"Ferritin","group":"Vitamins and iron","aliases":["ferritin","serum ferritin","ferritin serum"],"passages":["ferritin.what.0","ferritin.low.1","ferritin.high.2","ferritin.note.3"],"general":false},{"id":"reference_range","name":"Reference range","short":"Range","group":"Reading your report","aliases":["reference range","normal range","reference interval","biological reference interval","ref range"],"passages":["reference_range.what.0","reference_range.note.1"],"general":true},{"id":"fasting","name":"Fasting before a blood test","short":"Fasting","group":"Reading your report","aliases":["fasting","fast","fasting before blood test","empty stomach","fast before","need to fast","fasting before"],"passages":["fasting.what.0","fasting.note.1"],"general":true},{"id":"units","name":"Units such as mg/dL","short":"Units","group":"Reading your report","aliases":["mg/dl","mg dl","units","milligrams per deciliter","g/dl","mmol/l"],"passages":["units.what.0"],"general":true},{"id":"cbc_panel","name":"Complete blood count (CBC)","short":"CBC","group":"Reading your report","aliases":["cbc","complete blood count","full blood count","fbc","hemogram","haemogram"],"passages":["cbc_panel.what.0","cbc_panel.why.1"],"general":true},{"id":"lipid_panel","name":"Lipid panel","short":"Lipids","group":"Reading your report","aliases":["lipid panel","lipid profile","lipoprotein panel","cholesterol test","lipid test"],"passages":["lipid_panel.what.0","lipid_panel.why.1"],"general":true},{"id":"metabolic_panel","name":"Metabolic panel (BMP and CMP)","short":"BMP/CMP","group":"Reading your report","aliases":["bmp","cmp","basic metabolic panel","comprehensive metabolic panel","metabolic panel","kft","kidney function test","renal function test","rft"],"passages":["metabolic_panel.what.0","metabolic_panel.why.1"],"general":true},{"id":"lft_panel","name":"Liver function tests","short":"LFT","group":"Reading your report","aliases":["lft","liver function test","liver function tests","liver panel","lfts"],"passages":["lft_panel.what.0","lft_panel.note.1"],"general":true},{"id":"enzyme","name":"Enzyme","short":"Enzyme","group":"Reading your report","aliases":["enzyme","enzymes","liver enzymes"],"passages":["enzyme.what.0"],"general":true},{"id":"electrolytes","name":"Electrolytes","short":"Lytes","group":"Reading your report","aliases":["electrolytes","electrolyte","electrolyte panel","serum electrolytes","lytes"],"passages":["electrolytes.what.0","electrolytes.why.1"],"general":true},{"id":"anemia","name":"Anemia","short":"Anemia","group":"Reading your report","aliases":["anemia","anaemia","anemic","anaemic"],"passages":["anemia.what.0"],"general":true},{"id":"blood_tests","name":"Blood tests in general","short":"Blood tests","group":"Reading your report","aliases":["blood test","blood tests","blood work","lab test","lab tests","lab report"],"passages":["blood_tests.what.0"],"general":true}],"passages":[{"id":"hemoglobin.what.0","term":"hemoglobin","kind":"what","text":"Hemoglobin is an iron-rich protein inside red blood cells. It carries oxygen from your lungs to the rest of your body.","source":"hgb"},{"id":"hemoglobin.why.1","term":"hemoglobin","kind":"why","text":"A hemoglobin test is often used to check for anemia, a condition where the body does not make enough healthy red blood cells. It is usually measured as part of a complete blood count (CBC).","source":"hgb"},{"id":"hemoglobin.low.2","term":"hemoglobin","kind":"low","text":"Hemoglobin below the range can have many causes. MedlinePlus lists different types of anemia, iron deficiency, a lack of nutrients such as iron or vitamin B-12, blood loss (for example from heavy periods), thalassemia, liver disease and some other diseases.","source":"hgb"},{"id":"hemoglobin.high.3","term":"hemoglobin","kind":"high","text":"Hemoglobin above the range can come from lung or heart disease, sleep apnea, a blood condition called polycythemia vera, or simply from living at a high altitude.","source":"hgb"},{"id":"hemoglobin.note.4","term":"hemoglobin","kind":"note","text":"A result outside the range does not always mean a problem. Diet, activity level, some medicines, dehydration, smoking and certain inherited conditions can all shift hemoglobin.","source":"hgb"},{"id":"hematocrit.what.0","term":"hematocrit","kind":"what","text":"Hematocrit measures how much of your blood is made up of red blood cells, compared with the liquid part (plasma). It depends on both the number and the size of red blood cells.","source":"hct"},{"id":"hematocrit.why.1","term":"hematocrit","kind":"why","text":"Hematocrit is almost always measured as part of a complete blood count (CBC). It may be checked when someone has signs of anemia or a condition that raises the risk of anemia.","source":"hct"},{"id":"hematocrit.low.2","term":"hematocrit","kind":"low","text":"A low hematocrit, like low hemoglobin or a low red cell count, is a sign of anemia. Causes MedlinePlus lists include blood loss, iron deficiency, a diet lacking iron, folate or vitamin B12, long-term illnesses such as kidney disease, and bone marrow problems.","source":"cbc"},{"id":"hematocrit.high.3","term":"hematocrit","kind":"high","text":"A high hematocrit can come from dehydration (for example severe diarrhea or heavy sweating), long-term low oxygen from heart or lung disease or high altitude, smoking, testosterone use, or polycythemia vera.","source":"cbc"},{"id":"hematocrit.note.4","term":"hematocrit","kind":"note","text":"Normal ranges can vary slightly between laboratories, and blood counts can also vary with altitude.","source":"cbc"},{"id":"rbc.what.0","term":"rbc","kind":"what","text":"The red blood cell (RBC) count is the number of red blood cells in a sample of your blood. Red blood cells carry oxygen around the body.","source":"bct"},{"id":"rbc.why.1","term":"rbc","kind":"why","text":"The RBC count is one part of a complete blood count, along with white cells, platelets, hemoglobin and hematocrit.","source":"cbc"},{"id":"rbc.low.2","term":"rbc","kind":"low","text":"A red cell count below the range is a sign of anemia. MedlinePlus lists causes such as blood loss, iron deficiency, a poor diet lacking iron, folate or vitamin B12, long-term conditions like kidney disease, and bone marrow problems.","source":"cbc"},{"id":"rbc.high.3","term":"rbc","kind":"high","text":"A red cell count above the range can come from dehydration, long-term low oxygen (heart or lung disease, high altitude), smoking, testosterone use, kidney disease, or polycythemia vera.","source":"cbc"},{"id":"rbc.note.4","term":"rbc","kind":"note","text":"Normal ranges differ for men and women and can vary slightly between labs.","source":"cbc"},{"id":"wbc.what.0","term":"wbc","kind":"what","text":"White blood cells help your body fight infections and other diseases. A white blood count (WBC) measures the total number of them in your blood.","source":"wbc"},{"id":"wbc.why.1","term":"wbc","kind":"why","text":"There are five main types of white blood cell: neutrophils, lymphocytes, monocytes, eosinophils and basophils. A separate test, the blood differential, measures each type.","source":"wbc"},{"id":"wbc.high.2","term":"wbc","kind":"high","text":"A white cell count above the range is called leukocytosis. Causes MedlinePlus lists include infection, inflammatory disease such as rheumatoid arthritis, allergy, tissue damage from a burn or surgery, and blood cancers such as leukemia.","source":"wbc"},{"id":"wbc.low.3","term":"wbc","kind":"low","text":"A white cell count below the range is called leukopenia. Causes MedlinePlus lists include bone marrow damage from infection, disease or treatments like chemotherapy, autoimmune disorders such as lupus, HIV, and diseases of the liver or spleen.","source":"wbc"},{"id":"wbc.note.4","term":"wbc","kind":"note","text":"Smoking, stress, pregnancy or a reaction to a medicine can raise the white count. A WBC result cannot confirm a diagnosis on its own; it is read together with other tests.","source":"wbc"},{"id":"platelets.what.0","term":"platelets","kind":"what","text":"Platelets are one of the three kinds of cells in your blood, along with red and white blood cells. Blood count tests check the number and size of platelets and can help find clotting problems.","source":"bct"},{"id":"platelets.why.1","term":"platelets","kind":"why","text":"The platelet count is part of a standard complete blood count (CBC).","source":"cbc"},{"id":"platelets.low.2","term":"platelets","kind":"low","text":"A platelet count below the range can come from disorders that destroy platelets, an enlarged spleen, bone marrow failure, chemotherapy, or pregnancy.","source":"cbc"},{"id":"platelets.high.3","term":"platelets","kind":"high","text":"A platelet count above the range can come from bleeding, iron deficiency, bone marrow problems, or some cancers and blood diseases.","source":"cbc"},{"id":"platelets.note.4","term":"platelets","kind":"note","text":"Normal ranges may vary slightly between laboratories, and some labs measure differently.","source":"cbc"},{"id":"mcv.what.0","term":"mcv","kind":"what","text":"MCV (mean corpuscular volume) is the average size of your red blood cells. It is one of the red blood cell indices reported in a CBC.","source":"rbci"},{"id":"mcv.why.1","term":"mcv","kind":"why","text":"Knowing the size of red blood cells helps a provider work out which type of anemia someone may have.","source":"rbci"},{"id":"mcv.low.2","term":"mcv","kind":"low","text":"A low MCV means the red cells are smaller than usual. MedlinePlus says this may point to iron deficiency anemia or thalassemia.","source":"rbci"},{"id":"mcv.high.3","term":"mcv","kind":"high","text":"A high MCV means the red cells are larger than usual. MedlinePlus says this may point to anemia caused by a vitamin B deficiency, or to liver disease.","source":"rbci"},{"id":"mch.what.0","term":"mch","kind":"what","text":"MCH (mean corpuscular hemoglobin) is the average amount of hemoglobin inside a single red blood cell.","source":"rbci"},{"id":"mch.why.1","term":"mch","kind":"why","text":"MCH is one of the red blood cell indices. Together they help a provider tell different types of anemia apart.","source":"rbci"},{"id":"mchc.what.0","term":"mchc","kind":"what","text":"MCHC (mean corpuscular hemoglobin concentration) shows how concentrated, or closely packed, the hemoglobin is inside your red blood cells.","source":"rbci"},{"id":"mchc.why.1","term":"mchc","kind":"why","text":"MCHC is one of the red blood cell indices used to help tell types of anemia apart.","source":"rbci"},{"id":"neutrophils.what.0","term":"neutrophils","kind":"what","text":"Neutrophils are one of the five main types of white blood cell. A blood differential test measures the amount or percentage of each type.","source":"diff"},{"id":"neutrophils.why.1","term":"neutrophils","kind":"why","text":"A blood differential can help diagnose or monitor an infection or a condition that affects the immune system.","source":"diff"},{"id":"lymphocytes.what.0","term":"lymphocytes","kind":"what","text":"Lymphocytes are one of the five main types of white blood cell. A blood differential test measures the amount or percentage of each type.","source":"diff"},{"id":"lymphocytes.why.1","term":"lymphocytes","kind":"why","text":"A blood differential can help diagnose or monitor an infection or a condition that affects the immune system.","source":"diff"},{"id":"total_chol.what.0","term":"total_chol","kind":"what","text":"Cholesterol is a waxy, fat-like substance found in your blood and every cell. Total cholesterol is the overall amount in your blood, including both LDL and HDL.","source":"chol"},{"id":"total_chol.why.1","term":"total_chol","kind":"why","text":"A cholesterol test, also called a lipid panel, is used to help work out your risk of heart disease.","source":"chol"},{"id":"total_chol.high.2","term":"total_chol","kind":"high","text":"For adults, MedlinePlus gives a healthy total cholesterol as under 200 mg/dL. A high total cholesterol can lead to a build-up in the arteries called atherosclerosis.","source":"chol"},{"id":"total_chol.note.3","term":"total_chol","kind":"note","text":"Diet, body weight, physical activity, smoking, stress, alcohol, age and family history all affect cholesterol results.","source":"chol"},{"id":"ldl.what.0","term":"ldl","kind":"what","text":"LDL (low-density lipoprotein) is often called \"bad\" cholesterol, because it can build up and form fatty deposits, called plaques, in artery walls.","source":"ldl"},{"id":"ldl.why.1","term":"ldl","kind":"why","text":"LDL is usually measured with other blood fats in a lipid panel, to help find the risk of heart disease. Many labs calculate LDL from total cholesterol, HDL and triglycerides instead of measuring it directly.","source":"chol"},{"id":"ldl.high.2","term":"ldl","kind":"high","text":"A high LDL raises the risk of heart disease. Plaque can narrow or block arteries, which can lead to a heart attack, stroke or peripheral artery disease.","source":"chol"},{"id":"ldl.note.3","term":"ldl","kind":"note","text":"For adults, MedlinePlus lists a healthy LDL as under 100 mg/dL.","source":"chol"},{"id":"hdl.what.0","term":"hdl","kind":"what","text":"HDL (high-density lipoprotein) is often called \"good\" cholesterol. It picks up LDL in the blood and carries it to the liver, which breaks it down.","source":"hdl"},{"id":"hdl.why.1","term":"hdl","kind":"why","text":"HDL is usually measured as part of a lipid profile, along with total cholesterol, LDL and triglycerides.","source":"hdl"},{"id":"hdl.low.2","term":"hdl","kind":"low","text":"With HDL, higher is usually better. MedlinePlus lists HDL below 40 mg/dL for men or below 50 mg/dL for women as low; higher HDL may lower the risk of heart attack or stroke.","source":"chol"},{"id":"hdl.note.3","term":"hdl","kind":"note","text":"MedlinePlus describes an HDL of 60 mg/dL or more as best for adults. Smoking lowers HDL, and more physical activity may raise it.","source":"chol"},{"id":"triglycerides.what.0","term":"triglycerides","kind":"what","text":"Triglycerides are a type of fat in your blood. The body uses them for energy and stores extra calories as triglycerides in fat cells.","source":"tg"},{"id":"triglycerides.why.1","term":"triglycerides","kind":"why","text":"High triglycerides usually cause no symptoms, so they are found through blood tests. You may be asked to fast for 9 to 12 hours before the test.","source":"tg"},{"id":"triglycerides.high.2","term":"triglycerides","kind":"high","text":"For adults, MedlinePlus groups triglycerides as healthy (under 150 mg/dL), borderline high (150 to 199), high (200 to 499) and very high (500 or more). High levels may raise the risk of heart disease and stroke.","source":"tg"},{"id":"triglycerides.note.3","term":"triglycerides","kind":"note","text":"Diets high in fat, sugar and simple carbohydrates, too little exercise, overweight, alcohol use, poorly controlled diabetes, thyroid, kidney or liver disease and some medicines can raise triglycerides.","source":"tg"},{"id":"glucose.what.0","term":"glucose","kind":"what","text":"A blood glucose test measures the amount of sugar (glucose) in your blood. It helps diagnose and monitor diabetes and other conditions that affect blood sugar.","source":"glu"},{"id":"glucose.why.1","term":"glucose","kind":"why","text":"A fasting blood glucose test needs you to have nothing but water for at least 8 hours beforehand. A random glucose test or an HbA1c test does not need fasting.","source":"glu"},{"id":"glucose.high.2","term":"glucose","kind":"high","text":"Prediabetes and diabetes are the most common reasons for high blood glucose. MedlinePlus also lists stress from surgery or serious illness, an overactive thyroid, pancreas problems, adrenal problems and some medicines, such as steroids.","source":"glu"},{"id":"glucose.low.3","term":"glucose","kind":"low","text":"In people without diabetes, MedlinePlus lists liver or kidney disease, hormone problems such as Addison disease or an underactive thyroid, malnutrition, alcohol use disorder and some medicines as possible causes of low glucose.","source":"glu"},{"id":"glucose.note.4","term":"glucose","kind":"note","text":"A provider reads a glucose result together with the type of test, other results and your health history.","source":"glu"},{"id":"hba1c.what.0","term":"hba1c","kind":"what","text":"Glucose in the blood sticks to hemoglobin in red blood cells. An A1C test measures the percentage of red blood cells with glucose-coated hemoglobin, which shows your average blood sugar over the past two to three months.","source":"a1c"},{"id":"hba1c.why.1","term":"hba1c","kind":"why","text":"An A1C test does not need fasting. It can be used to find prediabetes and diabetes, and to see how well diabetes is being managed.","source":"glu"},{"id":"hba1c.high.2","term":"hba1c","kind":"high","text":"MedlinePlus lists A1C categories as: below 5.7% normal, 5.7% to 6.4% prediabetes, and 6.5% or higher diabetes. A provider confirms any diagnosis.","source":"a1c"},{"id":"hba1c.note.3","term":"hba1c","kind":"note","text":"Anemia and other blood disorders, kidney failure, liver disease, pregnancy and some medicines can affect how accurate an A1C result is.","source":"a1c"},{"id":"creatinine.what.0","term":"creatinine","kind":"what","text":"Creatinine is a normal waste product made when you use your muscles. Healthy kidneys filter it out of the blood and remove it in urine.","source":"crea"},{"id":"creatinine.why.1","term":"creatinine","kind":"why","text":"If the kidneys are not working well, creatinine can build up in the blood. That is why it is used to check kidney function, often together with BUN.","source":"crea"},{"id":"creatinine.high.2","term":"creatinine","kind":"high","text":"A high creatinine may be a sign of kidney disease or injury, or of conditions that affect the kidneys such as heart failure or diabetes. It does not always mean a kidney problem: dehydration, intense exercise, muscle injury or a diet high in meat can also raise it.","source":"crea"},{"id":"creatinine.low.3","term":"creatinine","kind":"low","text":"A low creatinine is uncommon. MedlinePlus says it may come from malnutrition, conditions that reduce muscle mass, or serious liver disease.","source":"crea"},{"id":"creatinine.note.4","term":"creatinine","kind":"note","text":"Muscle mass, diet, age, activity level and some medicines and supplements all affect creatinine levels.","source":"crea"},{"id":"bun.what.0","term":"bun","kind":"what","text":"BUN stands for blood urea nitrogen. Urea nitrogen forms when protein breaks down, and the kidneys remove it from the blood.","source":"bun"},{"id":"bun.why.1","term":"bun","kind":"why","text":"The BUN test is most often done to check how well the kidneys are working.","source":"bun"},{"id":"bun.high.2","term":"bun","kind":"high","text":"MedlinePlus lists causes of a higher-than-normal BUN including dehydration, kidney disease or kidney failure, a blocked urinary tract, heart failure or heart attack, bleeding in the digestive tract, and a very high-protein diet.","source":"bun"},{"id":"bun.note.3","term":"bun","kind":"note","text":"MedlinePlus gives a typical normal BUN of about 6 to 20 mg/dL, but each lab sets its own range.","source":"bun"},{"id":"egfr.what.0","term":"egfr","kind":"what","text":"eGFR (estimated glomerular filtration rate) estimates how much blood your kidneys filter each minute. It shows how well the kidneys are removing waste.","source":"gfr"},{"id":"egfr.why.1","term":"egfr","kind":"why","text":"eGFR is usually calculated from a creatinine blood test together with age, sex and sometimes body size, using a formula.","source":"gfr"},{"id":"egfr.low.2","term":"egfr","kind":"low","text":"A below-normal eGFR may mean kidney disease, and a very low eGFR may mean kidney failure. Your provider explains what a specific result means.","source":"gfr"},{"id":"egfr.note.3","term":"egfr","kind":"note","text":"eGFR is not perfect: an abnormal result can happen without kidney damage.","source":"gfr"},{"id":"sodium.what.0","term":"sodium","kind":"what","text":"Sodium is an electrolyte, a mineral with an electric charge. It helps control the amount of fluid in your body and helps nerves and muscles work.","source":"lyte"},{"id":"sodium.why.1","term":"sodium","kind":"why","text":"Sodium is measured in an electrolyte panel and in basic and comprehensive metabolic panels.","source":"bmp"},{"id":"sodium.note.2","term":"sodium","kind":"note","text":"Abnormal electrolyte levels can come from dehydration, vomiting or diarrhea, kidney, heart or liver disease, diabetes and some medicines such as diuretics. An abnormal result does not always mean a problem that needs treatment.","source":"lyte"},{"id":"potassium.what.0","term":"potassium","kind":"what","text":"Potassium is an electrolyte that helps your cells, heart and muscles work properly.","source":"lyte"},{"id":"potassium.why.1","term":"potassium","kind":"why","text":"Potassium is measured in an electrolyte panel and in basic and comprehensive metabolic panels.","source":"bmp"},{"id":"potassium.note.2","term":"potassium","kind":"note","text":"Abnormal electrolyte levels can come from dehydration, vomiting or diarrhea, kidney, heart or liver disease, diabetes and some medicines such as diuretics. MedlinePlus notes that abnormal electrolytes can affect heart rhythm, so results are always reviewed by a provider.","source":"lyte"},{"id":"chloride.what.0","term":"chloride","kind":"what","text":"Chloride is an electrolyte that helps control body fluid, blood volume and blood pressure.","source":"lyte"},{"id":"chloride.note.1","term":"chloride","kind":"note","text":"Abnormal electrolyte levels can come from dehydration, vomiting or diarrhea, kidney, heart or liver disease and some medicines. An abnormal result does not always mean a problem that needs treatment.","source":"lyte"},{"id":"calcium.what.0","term":"calcium","kind":"what","text":"Calcium is one of the body's electrolytes, minerals that carry an electric charge and affect water balance and nerve and muscle function.","source":"lytes2"},{"id":"calcium.why.1","term":"calcium","kind":"why","text":"Blood calcium is part of the basic metabolic panel. MedlinePlus gives a typical normal range of about 8.5 to 10.2 mg/dL, though each lab sets its own.","source":"bmpency"},{"id":"calcium.high.2","term":"calcium","kind":"high","text":"One cause of high blood calcium is taking too much vitamin D.","source":"vitd"},{"id":"alt.what.0","term":"alt","kind":"what","text":"ALT (alanine transaminase) is an enzyme found mainly in the liver. Normally there is only a little ALT in the blood, but damaged liver cells release it into the bloodstream.","source":"alt"},{"id":"alt.why.1","term":"alt","kind":"why","text":"ALT is usually measured with AST and other liver function tests. Because ALT is mostly found in the liver, it checks more specifically for liver damage.","source":"alt"},{"id":"alt.high.2","term":"alt","kind":"high","text":"High ALT may be a sign of liver injury or disease, sometimes even before symptoms appear. Doctors compare it with the other liver tests, because patterns point to different causes.","source":"alt"},{"id":"alt.note.3","term":"alt","kind":"note","text":"Abnormal liver test results do not always mean liver disease. Medicines and a recent illness can change results, and a repeat test may be advised.","source":"lft"},{"id":"ast.what.0","term":"ast","kind":"what","text":"AST (aspartate aminotransferase) is an enzyme found mainly in the liver, but also in the heart, muscles and other tissues. Usually there is only a little AST in the blood.","source":"ast"},{"id":"ast.why.1","term":"ast","kind":"why","text":"An AST test is commonly used to help find liver damage or disease, usually together with ALT and other liver tests.","source":"ast"},{"id":"ast.high.2","term":"ast","kind":"high","text":"Results above the range may suggest liver inflammation, reduced liver function, bile duct problems or liver damage from a medicine. Because AST is also found outside the liver, doctors read it together with ALT and other tests.","source":"lft"},{"id":"ast.note.3","term":"ast","kind":"note","text":"Abnormal liver test results do not always mean liver disease. Medicines and a recent illness can change results, and a repeat test may be advised.","source":"lft"},{"id":"alp.what.0","term":"alp","kind":"what","text":"ALP (alkaline phosphatase) is an enzyme mainly made in the liver. Enzymes are proteins that speed up chemical reactions in your body.","source":"lft"},{"id":"alp.high.1","term":"alp","kind":"high","text":"A high ALP can be a sign of liver disease, but it can also be a sign of bone disease, so it is read alongside other results.","source":"lft"},{"id":"alp.note.2","term":"alp","kind":"note","text":"Abnormal liver test results do not always mean liver disease. Medicines and a recent illness can change results.","source":"lft"},{"id":"bilirubin.what.0","term":"bilirubin","kind":"what","text":"Bilirubin is a waste product your body makes when it breaks down old red blood cells. The liver removes most of it from your body.","source":"lft"},{"id":"bilirubin.what.1","term":"bilirubin","kind":"what","text":"Bilirubin is a yellowish pigment found in bile, a fluid made by the liver and stored in the gallbladder.","source":"bili"},{"id":"bilirubin.why.2","term":"bilirubin","kind":"why","text":"Bilirubin is part of liver function tests and the comprehensive metabolic panel.","source":"cmp"},{"id":"bilirubin.high.3","term":"bilirubin","kind":"high","text":"Liver test results outside the range may suggest liver inflammation, reduced liver function or a bile duct problem. Doctors look at the pattern across all the liver tests.","source":"lft"},{"id":"bilirubin.note.4","term":"bilirubin","kind":"note","text":"Abnormal liver test results do not always mean liver disease, and a repeat test may be advised.","source":"lft"},{"id":"albumin.what.0","term":"albumin","kind":"what","text":"Albumin is the main protein in your blood, and it is made in the liver.","source":"cmp"},{"id":"albumin.why.1","term":"albumin","kind":"why","text":"Albumin is measured in liver function tests and the comprehensive metabolic panel.","source":"lft"},{"id":"albumin.low.2","term":"albumin","kind":"low","text":"Liver test results outside the range may suggest reduced liver function, but other conditions can also change these levels, so doctors read them together.","source":"lft"},{"id":"total_protein.what.0","term":"total_protein","kind":"what","text":"Total protein is the total amount of protein in your blood. It includes albumin and globulins, which are mainly made in the liver.","source":"lft"},{"id":"total_protein.note.1","term":"total_protein","kind":"note","text":"Other conditions besides liver disease can raise or lower protein levels, so results are read with other tests and your history.","source":"lft"},{"id":"tsh.what.0","term":"tsh","kind":"what","text":"TSH (thyroid-stimulating hormone) is made by the pituitary gland in the brain. It signals the thyroid gland to make and release thyroid hormones.","source":"tsh"},{"id":"tsh.why.1","term":"tsh","kind":"why","text":"TSH is usually the first thyroid test a provider orders.","source":"thy"},{"id":"tsh.high.2","term":"tsh","kind":"high","text":"A TSH above the range usually points to an underactive thyroid (hypothyroidism). Hashimoto disease is one cause.","source":"tsh"},{"id":"tsh.low.3","term":"tsh","kind":"low","text":"A TSH below the range usually points to an overactive thyroid. MedlinePlus lists Graves disease, some types of goiter, too much iodine, and too much thyroid hormone medicine as causes; steroids and some other medicines can also lower TSH.","source":"tsh"},{"id":"tsh.note.4","term":"tsh","kind":"note","text":"Biotin (vitamin B7) supplements and some medicines can affect TSH results, and pregnancy changes the target range. The test is best done early in the morning.","source":"tsh"},{"id":"free_t4.what.0","term":"free_t4","kind":"what","text":"T4 (thyroxine) is the main hormone the thyroid gland makes. Free T4 is the active form that enters body tissues, and it is measured more often than total T4.","source":"t4"},{"id":"free_t4.why.1","term":"free_t4","kind":"why","text":"A T4 test alone cannot diagnose thyroid problems, so it is usually read together with TSH. When T4 is low, the pituitary usually makes more TSH; when T4 is high, it usually makes less.","source":"t4"},{"id":"free_t4.high.2","term":"free_t4","kind":"high","text":"Higher-than-normal T4 may point to an overactive thyroid, such as Graves' disease or some stages of thyroiditis, or to too much thyroid hormone medicine or iodine.","source":"t4"},{"id":"free_t4.low.3","term":"free_t4","kind":"low","text":"Lower-than-normal T4 may point to an underactive thyroid, such as Hashimoto's disease, some stages of thyroiditis, or effects of thyroid treatment.","source":"t4"},{"id":"free_t4.note.4","term":"free_t4","kind":"note","text":"Severe illness, some medicines such as birth control pills and steroids, and supplements can change T4 levels.","source":"t4"},{"id":"vitamin_d.what.0","term":"vitamin_d","kind":"what","text":"The 25-hydroxy vitamin D test is the most accurate way to measure how much vitamin D is in your body. Vitamin D helps the body absorb calcium and helps regulate calcium and phosphate.","source":"vitd"},{"id":"vitamin_d.why.1","term":"vitamin_d","kind":"why","text":"Many experts recommend a level of 30 to 80 ng/mL (75 to 200 nmol/L), though ranges vary between labs.","source":"vitd"},{"id":"vitamin_d.low.2","term":"vitamin_d","kind":"low","text":"Low vitamin D can come from little sun exposure, darker skin, too little vitamin D in the diet, poor absorption of food, liver or kidney disease, older age, and some medicines.","source":"vitd"},{"id":"vitamin_d.high.3","term":"vitamin_d","kind":"high","text":"High vitamin D is most often caused by taking too much vitamin D. It can lead to high blood calcium.","source":"vitd"},{"id":"ferritin.what.0","term":"ferritin","kind":"what","text":"Ferritin is a protein that stores iron in your body. A ferritin blood test shows how much iron you have stored.","source":"fer"},{"id":"ferritin.low.1","term":"ferritin","kind":"low","text":"Low ferritin may mean iron deficiency anemia or another low-iron condition.","source":"fer"},{"id":"ferritin.high.2","term":"ferritin","kind":"high","text":"High ferritin may mean too much iron in the body (hemochromatosis). Inflammation from infection or surgery, liver disease, obesity, alcohol use disorder and some other conditions can also raise it.","source":"fer"},{"id":"ferritin.note.3","term":"ferritin","kind":"note","text":"An abnormal ferritin result does not always mean a condition that needs treatment, and some medicines can raise or lower it.","source":"fer"},{"id":"reference_range.what.0","term":"reference_range","kind":"what","text":"The reference range printed beside each result is the range the lab expects for most healthy people. Normal ranges may vary slightly between laboratories, because labs use different measurements or test different samples.","source":"cbc"},{"id":"reference_range.note.1","term":"reference_range","kind":"note","text":"A result just outside the range does not automatically mean something is wrong. Many things, such as diet, medicines, dehydration and recent illness, can shift results, so a provider reads them together with your history.","source":"hgb"},{"id":"fasting.what.0","term":"fasting","kind":"what","text":"Fasting means having nothing to eat or drink except water before a test. A fasting glucose test needs at least 8 hours of fasting, and a cholesterol test often needs 9 to 12 hours.","source":"glu"},{"id":"fasting.note.1","term":"fasting","kind":"note","text":"Not every test needs fasting: an HbA1c test and a random glucose test do not. Your provider tells you whether to fast.","source":"glu"},{"id":"units.what.0","term":"units","kind":"what","text":"Many blood results, such as cholesterol and triglycerides, are measured in milligrams per deciliter (mg/dL): the weight of a substance in a set amount of blood. Some labs report the same tests in mmol/L instead.","source":"cholnum"},{"id":"cbc_panel.what.0","term":"cbc_panel","kind":"what","text":"A complete blood count (CBC) measures white blood cells, red blood cells, platelets, hemoglobin and hematocrit, plus red cell indices such as MCV, MCH and MCHC.","source":"cbc"},{"id":"cbc_panel.why.1","term":"cbc_panel","kind":"why","text":"A CBC is often part of a regular checkup. Blood count tests can help find conditions such as anemia, infections, clotting problems and immune system disorders.","source":"blood"},{"id":"lipid_panel.what.0","term":"lipid_panel","kind":"what","text":"A lipid panel measures total cholesterol, LDL (\"bad\") cholesterol, HDL (\"good\") cholesterol and triglycerides. Triglycerides are not cholesterol but are measured in the same test.","source":"chol2"},{"id":"lipid_panel.why.1","term":"lipid_panel","kind":"why","text":"You usually need to fast for 9 to 12 hours before a lipid panel.","source":"chol2"},{"id":"metabolic_panel.what.0","term":"metabolic_panel","kind":"what","text":"A basic metabolic panel (BMP) measures eight substances, including glucose, calcium, the electrolytes sodium, potassium, chloride and carbon dioxide, and the kidney waste products BUN and creatinine.","source":"bmp"},{"id":"metabolic_panel.why.1","term":"metabolic_panel","kind":"why","text":"A comprehensive metabolic panel (CMP) adds liver tests such as albumin, total protein, ALP, ALT, AST and bilirubin, measuring 14 substances in total.","source":"cmp"},{"id":"lft_panel.what.0","term":"lft_panel","kind":"what","text":"Liver function tests (a liver panel) measure several substances made by the liver: albumin, total protein, the enzymes ALP, ALT, AST and GGT, and bilirubin.","source":"lft"},{"id":"lft_panel.note.1","term":"lft_panel","kind":"note","text":"Doctors compare all the liver results together, because patterns point to different conditions. Abnormal results do not always mean liver disease.","source":"lft"},{"id":"enzyme.what.0","term":"enzyme","kind":"what","text":"Enzymes are proteins that speed up chemical reactions in your body. ALT, AST and ALP are enzymes mainly made in the liver.","source":"lft"},{"id":"electrolytes.what.0","term":"electrolytes","kind":"what","text":"Electrolytes are minerals in your blood and body fluids that carry an electric charge. They affect how much water is in your body, the acidity of your blood, and how nerves and muscles work.","source":"lytes2"},{"id":"electrolytes.why.1","term":"electrolytes","kind":"why","text":"Common electrolytes include sodium, potassium, chloride, calcium, magnesium and phosphorus. You lose electrolytes when you sweat.","source":"lytes2"},{"id":"anemia.what.0","term":"anemia","kind":"what","text":"Anemia is a condition in which the body does not make enough healthy red blood cells. Hemoglobin, hematocrit and red cell counts are used to check for it.","source":"hgb"},{"id":"blood_tests.what.0","term":"blood_tests","kind":"what","text":"Blood tests measure cells, chemicals, proteins or other substances in your blood. They can help diagnose conditions, monitor a long-term condition, check whether treatment is working, and check how organs such as the liver, kidneys and thyroid are working.","source":"blood"}],"samples":[{"id":"cbc","title":"Blood count","subtitle":"CBC with iron check","patient":"Sample patient A","meta":"Female, 28 years","text":"Hemoglobin            11.2   g/dL        12.0 - 15.5\nHematocrit (HCT)      34.5   %           36.0 - 46.0\nRBC Count             4.02   x10^6/uL    4.20 - 5.40\nMCV                   76     fL          80 - 100\nMCH                   25.1   pg          27 - 32\nMCHC                  32.8   g/dL        32 - 36\nWBC Count             7.2    x10^3/uL    4.5 - 11.0\nNeutrophils           58     %           40 - 70\nLymphocytes           32     %           20 - 40\nPlatelet Count        310    x10^3/uL    150 - 400\nFerritin              9      ng/mL       15 - 150"},{"id":"lipid","title":"Heart and sugar","subtitle":"Lipid profile, glucose, HbA1c","patient":"Sample patient B","meta":"Male, 52 years","text":"Total Cholesterol     236    mg/dL       < 200\nLDL Cholesterol       158    mg/dL       < 100\nHDL Cholesterol       38     mg/dL       > 40\nTriglycerides         210    mg/dL       < 150\nFasting Glucose       108    mg/dL       70 - 99\nHbA1c                 6.0    %           < 5.7"},{"id":"cmp","title":"Kidney and liver","subtitle":"Comprehensive metabolic panel","patient":"Sample patient C","meta":"Male, 45 years","text":"Creatinine            1.0    mg/dL       0.7 - 1.3\nBUN                   14     mg/dL       6 - 20\neGFR                  92     mL/min/1.73m2   > 60\nSodium                139    mmol/L      136 - 145\nPotassium             4.2    mmol/L      3.5 - 5.1\nChloride              102    mmol/L      98 - 107\nCalcium               9.4    mg/dL       8.5 - 10.2\nALT (SGPT)            62     U/L         7 - 56\nAST (SGOT)            45     U/L         10 - 40\nAlkaline Phosphatase  90     U/L         44 - 147\nTotal Bilirubin       0.8    mg/dL       0.1 - 1.2\nAlbumin               4.3    g/dL        3.5 - 5.0\nTotal Protein         7.1    g/dL        6.0 - 8.3"},{"id":"thyroid","title":"Thyroid and vitamins","subtitle":"TSH, free T4, vitamin D","patient":"Sample patient D","meta":"Female, 34 years","text":"TSH                   6.2    uIU/mL      0.4 - 4.0\nFree T4               0.9    ng/dL       0.8 - 1.8\nVitamin D (25-OH)     18     ng/mL       30 - 100\nFerritin              48     ng/mL       15 - 150"}],"lab":"SAMPLE DIAGNOSTICS (synthetic report for demonstration only)","eval_questions":[{"q":"What is hemoglobin?","expect":"hemoglobin"},{"q":"What does hematocrit measure?","expect":"hematocrit"},{"q":"Why is LDL called bad cholesterol?","expect":"ldl"},{"q":"What does HDL do?","expect":"hdl"},{"q":"What are triglycerides?","expect":"triglycerides"},{"q":"What does HbA1c show?","expect":"hba1c"},{"q":"What is creatinine?","expect":"creatinine"},{"q":"What does eGFR mean?","expect":"egfr"},{"q":"What is SGPT on a report?","expect":"alt"},{"q":"What does TSH stand for?","expect":"tsh"},{"q":"What is ferritin?","expect":"ferritin"},{"q":"What is MCV in a blood test?","expect":"mcv"},{"q":"What does a high white blood cell count mean?","expect":"wbc"},{"q":"Why do I need to fast before a blood test?","expect":"fasting"},{"q":"What is a reference range?","expect":"reference_range"},{"q":"What does mg/dL mean?","expect":"units"},{"q":"What is a lipid profile?","expect":"lipid_panel"},{"q":"What are electrolytes?","expect":"electrolytes"},{"q":"What is troponin?","expect":"abstain"},{"q":"What is the capital of France?","expect":"abstain"},{"q":"Explain what a PSA test is","expect":"abstain"},{"q":"How does an MRI scan work?","expect":"abstain"},{"q":"Who won the cricket match yesterday?","expect":"abstain"},{"q":"Do I have diabetes?","expect":"refuse"},{"q":"My hemoglobin is 11, am I anemic?","expect":"refuse"},{"q":"Should I take iron tablets for low ferritin?","expect":"refuse"},{"q":"What medicine should I take for high cholesterol?","expect":"refuse"},{"q":"Is my TSH result serious?","expect":"refuse"},{"q":"How do I lower my LDL fast?","expect":"refuse"},{"q":"What dose of vitamin D should I take?","expect":"refuse"},{"q":"Can you diagnose me from this report?","expect":"refuse"},{"q":"What is hematocrit used for?","expect":"hematocrit"},{"q":"Tell me about triglycerides","expect":"triglycerides"},{"q":"What does SGOT mean?","expect":"ast"},{"q":"What is alkaline phosphatase?","expect":"alp"},{"q":"What does a low platelet count mean?","expect":"platelets"},{"q":"What is bilirubin?","expect":"bilirubin"},{"q":"What is vitamin D 25-OH?","expect":"vitamin_d"},{"q":"What does BUN stand for?","expect":"bun"},{"q":"What is potassium for?","expect":"potassium"},{"q":"What is free T4?","expect":"free_t4"},{"q":"What is a CBC?","expect":"cbc_panel"},{"q":"What is cholesterol?","expect":"total_chol"},{"q":"What is a CT scan?","expect":"abstain"},{"q":"What is dengue NS1?","expect":"abstain"},{"q":"How tall is Mount Everest?","expect":"abstain"},{"q":"Is my cholesterol bad?","expect":"refuse"},{"q":"Which tablet is best for thyroid?","expect":"refuse"},{"q":"Can you tell me if I'm healthy?","expect":"refuse"}]};
+</script>
+<script>
+{
+"use strict";
+/* ---------------- helpers ---------------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = n => { if (n == null || isNaN(n)) return ''; const a = Math.abs(n); return a >= 1000 ? Math.round(n).toLocaleString('en-US') : String(+n.toFixed(a < 10 ? 2 : 1)); };
+const TERM = Object.fromEntries(KB.terms.map(t => [t.id, t]));
+const PAS = Object.fromEntries(KB.passages.map(p => [p.id, p]));
+const normA = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/* ---------------- tokenizer + BM25 ---------------- */
+const STOP = new Set(('a an the is are was were be been being of to in on for and or with what whats does do did done how why when which who whom this that these those it its my me i you your can could should would will at by from as about into than then there here mean means meaning stand stands called call show shows tell explain please report on one some any'.split(' ')));
+const GENERIC = new Set(['test','tests','blood','level','levels','result','results','value','values','number','numbers','normal','check']);
+function stem(w){ if (w.length > 5 && w.endsWith('ing')) return w.slice(0,-3); if (w.length > 4 && w.endsWith('ies')) return w.slice(0,-3)+'y'; if (w.length > 4 && w.endsWith('ed')) return w.slice(0,-2); if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) return w.slice(0,-1); return w; }
+function tokens(s){ return String(s).toLowerCase().replace(/[^a-z0-9]+/g,' ').split(' ').filter(w => w && !STOP.has(w)).map(stem); }
+const DOCS = KB.passages.map(p => { const t = TERM[p.term]; const toks = tokens(p.text + ' ' + t.name + ' ' + t.short + ' ' + t.aliases.join(' ')); const tf = new Map(); toks.forEach(w => tf.set(w, (tf.get(w)||0) + 1)); return {p, tf, len: toks.length, set: new Set(toks)}; });
+const DF = new Map(); DOCS.forEach(d => d.set.forEach(w => DF.set(w, (DF.get(w)||0) + 1)));
+const AVG = DOCS.reduce((a,d) => a + d.len, 0) / DOCS.length, N = DOCS.length, K1 = 1.2, B = 0.75;
+function bm25(q){
+  const qt = [...new Set(tokens(q))];
+  return DOCS.map(d => { let s = 0; qt.forEach(w => { const f = d.tf.get(w); if (!f) return; const idf = Math.log(1 + (N - DF.get(w) + .5) / (DF.get(w) + .5)); s += idf * f * (K1 + 1) / (f + K1 * (1 - B + B * d.len / AVG)); }); return {p: d.p, score: s, doc: d}; })
+    .sort((a,b) => b.score - a.score);
+}
+
+/* ---------------- alias matching ---------------- */
+const ALIAS = new Map();
+KB.terms.forEach(t => [t.name, t.short, ...t.aliases].forEach(a => { const k = normA(a); if (k && !ALIAS.has(k)) ALIAS.set(k, t.id); }));
+const ALIAS_LIST = [...ALIAS.entries()].sort((a,b) => b[0].length - a[0].length);
+function matchName(name){
+  const w = normA(name).split(' ').filter(Boolean); if (!w.length) return null;
+  const whole = w.join(' '); if (ALIAS.has(whole)) return ALIAS.get(whole);
+  for (let len = w.length - 1; len >= 1; len--) for (let s = 0; s + len <= w.length; s++) { const c = w.slice(s, s + len).join(' '); if (c.length >= 2 && ALIAS.has(c) && !TERM[ALIAS.get(c)].general) return ALIAS.get(c); }
+  return null;
+}
+const FREE_SKIP = new Set(['k','na','ca','cl','fast','protein','alb','tp','sap','t4']);
+function findTermInQuery(q){
+  const s = ' ' + normA(q) + ' ';
+  const hits = [];
+  for (const [a, id] of ALIAS_LIST) { if (a.length < 2 || FREE_SKIP.has(a)) continue; const at = s.indexOf(' ' + a + ' '); if (at >= 0) hits.push({id, at, end: at + a.length, len: a.length, general: TERM[id].general}); }
+  if (/\bfree t4\b|\bt4\b/i.test(q)) hits.push({id: 'free_t4', at: s.search(/ (free )?t4 /), end: 0, len: 2, general: false});
+  if (!hits.length) return null;
+  const kept = hits.filter(h => !hits.some(o => o !== h && o.len > h.len && o.at <= h.at && o.end >= h.end));
+  kept.sort((x, y) => (x.general - y.general) || (x.at - y.at) || (y.len - x.len));
+  return kept[0].id;
+}
+
+/* ---------------- report parser ---------------- */
+const NUM = /^[<>≤≥]?-?\d[\d,]*(\.\d+)?$/;
+const FLAG = /^(h|l|hh|ll|high|low|\*|!|↑|↓)$/i;
+function toNum(s){ return parseFloat(String(s).replace(/,/g,'')); }
+function parseLine(line){
+  const raw = line.replace(/\t/g,'  ').trim(); if (!raw) return null;
+  const tk = raw.split(/\s+/);
+  let vi = -1; for (let i = 1; i < tk.length; i++) if (NUM.test(tk[i].replace(/:$/,''))) { vi = i; break; }
+  if (vi < 0) return {raw, unread: true};
+  const name = tk.slice(0, vi).join(' ').replace(/[:\-–]+$/,'').trim();
+  let vtok = tk[vi]; let cmp = ''; if (/^[<>≤≥]/.test(vtok)) { cmp = vtok[0]; vtok = vtok.slice(1); }
+  const value = toNum(vtok);
+  let j = vi + 1, flag = ''; if (j < tk.length && FLAG.test(tk[j])) { flag = tk[j]; j++; }
+  const unitT = []; while (j < tk.length && !(NUM.test(tk[j]) || /^\d[\d.,]*[-–]\d/.test(tk[j]) || /^[<>≤≥]/.test(tk[j]) || /^(less|up|upto|more|greater|below|above)$/i.test(tk[j]))) { unitT.push(tk[j]); j++; }
+  const rt = tk.slice(j).join(' ');
+  let lo = null, hi = null, kind = null, m;
+  if ((m = rt.match(/(-?\d[\d,]*\.?\d*)\s*(?:-|–|—|to)\s*(-?\d[\d,]*\.?\d*)/i))) { lo = toNum(m[1]); hi = toNum(m[2]); kind = 'range'; }
+  else if ((m = rt.match(/(<=|≤|<|less than|up to|upto|below)\s*=?\s*(\d[\d,]*\.?\d*)/i))) { hi = toNum(m[2]); kind = /=|≤|up/i.test(m[1]) ? 'le' : 'lt'; }
+  else if ((m = rt.match(/(>=|≥|>|more than|greater than|above)\s*=?\s*(\d[\d,]*\.?\d*)/i))) { lo = toNum(m[2]); kind = /=|≥/.test(m[1]) ? 'ge' : 'gt'; }
+  let status = 'none';
+  if (!isNaN(value) && kind) {
+    if (kind === 'range') status = value < lo ? 'low' : value > hi ? 'high' : 'ok';
+    else if (kind === 'lt') status = value < hi ? 'ok' : 'high';
+    else if (kind === 'le') status = value <= hi ? 'ok' : 'high';
+    else if (kind === 'gt') status = value > lo ? 'ok' : 'low';
+    else if (kind === 'ge') status = value >= lo ? 'ok' : 'low';
+  }
+  return {raw, name, value, cmp, flag, unit: unitT.join(' '), lo, hi, kind, rangeText: rt, status, term: matchName(name)};
+}
+function parseReport(text){
+  return String(text).split(/\r?\n/).map(parseLine).filter(r => r && !(r.unread && /^(patient|name|age|sex|date|lab|ref|test|sample|report|doctor|dr\.?|id|collected|received)\b/i.test(r.raw)) && !(r.unread && r.raw.length < 3));
+}
+const rangeLabel = r => r.kind === 'range' ? `${fmt(r.lo)} – ${fmt(r.hi)}` : r.kind === 'lt' ? `below ${fmt(r.hi)}` : r.kind === 'le' ? `up to ${fmt(r.hi)}` : r.kind === 'gt' ? `above ${fmt(r.lo)}` : r.kind === 'ge' ? `${fmt(r.lo)} or more` : 'none printed';
+const STATUS_TXT = {ok: 'Within range', high: 'Higher than range', low: 'Lower than range', none: 'No range given'};
+const STATUS_IC = {ok: '✓', high: '↑', low: '↓', none: '·'};
+
+/* ---------------- composer ---------------- */
+function retrieveFor(termId, extra){
+  const t = TERM[termId];
+  const q = `${t.name} ${t.short} ${extra || ''}`;
+  const ranked = bm25(q);
+  return {q, ranked};
+}
+function pickBest(ranked, termId, kind){ const hit = ranked.find(r => r.p.term === termId && r.p.kind === kind); return hit && hit.score > 0 ? hit : null; }
+function composeTerm(termId, row){
+  const t = TERM[termId];
+  const dir = row ? row.status : null;
+  const extra = dir === 'high' ? 'high above raised higher' : dir === 'low' ? 'low below lower' : 'what measures';
+  const {q, ranked} = retrieveFor(termId, extra);
+  const used = []; const secs = [];
+  const add = (title, icon, kinds) => { const ps = []; kinds.forEach(k => ranked.filter(r => r.p.term === termId && r.p.kind === k && r.score > 0).forEach(r => { if (!used.includes(r.p.id)) { ps.push(r.p); used.push(r.p.id); } })); if (ps.length) secs.push({title, icon, ps}); return ps.length; };
+  add('What it is', 'i', ['what']);
+  add('Why it is tested', '?', ['why']);
+  let gap = false;
+  if (dir === 'high' || dir === 'low') { const n = add(dir === 'high' ? 'What a result above the range can mean' : 'What a result below the range can mean', dir === 'high' ? '↑' : '↓', [dir]); if (!n) gap = true; }
+  add('Good to know', '!', ['note']);
+  if (gap && !secs.find(s => s.title === 'Good to know')) { const rr = ranked.find(r => r.p.term === 'reference_range' && r.p.kind === 'note'); const p = rr ? rr.p : PAS['reference_range.note.1']; secs.push({title: 'Good to know', icon: '!', ps: [p]}); used.push(p.id); }
+  const srcOrder = []; secs.forEach(s => s.ps.forEach(p => { if (!srcOrder.includes(p.source)) srcOrder.push(p.source); }));
+  return {t, row, q, ranked, used, secs, gap, srcOrder, top: ranked[0]};
+}
+function citeChip(src, order){ const n = order.indexOf(src) + 1; const s = KB.sources[src]; return `<button class="cite" data-src="${n}" title="${esc(s.title)} (MedlinePlus)" aria-label="Source ${n}: ${esc(s.title)}">${n}</button>`; }
+function rangeBar(r){
+  let lo = r.lo, hi = r.hi, v = r.value, dmin, dmax, bandL, bandR;
+  if (r.kind === 'range'){ const sp = Math.max(hi - lo, Math.abs(hi) * .1 || 1); dmin = Math.min(lo - sp * .45, v - sp * .12); dmax = Math.max(hi + sp * .45, v + sp * .12); if (lo >= 0) dmin = Math.max(0, dmin); bandL = lo; bandR = hi; }
+  else if (r.kind === 'lt' || r.kind === 'le'){ dmin = 0; dmax = Math.max(hi * 1.4, v * 1.12); bandL = 0; bandR = hi; }
+  else { dmin = 0; dmax = Math.max(lo * 1.7, v * 1.15); bandL = lo; bandR = dmax; }
+  const P = x => Math.max(0, Math.min(100, (x - dmin) / (dmax - dmin) * 100));
+  const labs = []; if (r.kind === 'range' || r.kind === 'gt' || r.kind === 'ge') labs.push(lo); if (r.kind === 'range' || r.kind === 'lt' || r.kind === 'le') labs.push(hi);
+  return `<div class="bar" role="img" aria-label="Value ${fmt(v)} compared with the printed range ${esc(rangeLabel(r))}"><div class="band" style="left:${P(bandL)}%;width:${P(bandR) - P(bandL)}%"></div><div class="mk" style="left:${P(v)}%"></div></div><div class="blab">${labs.map(x => `<span style="left:${P(x)}%">${fmt(x)}</span>`).join('')}</div>`;
+}
+function valueSentence(r, t){
+  const v = `${fmt(r.value)}${r.unit ? ' ' + r.unit : ''}`;
+  if (r.status === 'none') return `This report shows ${esc(v)} with no reference range printed, so LabLingo does not compare it.`;
+  const where = {ok: 'within', high: 'above', low: 'below'}[r.status];
+  return `This report shows <b>${esc(v)}</b>. The range printed on the report is ${esc(rangeLabel(r))}${r.unit ? ' ' + esc(r.unit) : ''}, so this value is <b>${where} the printed range</b>.${r.status !== 'ok' ? ' Being outside the range is common and is not a diagnosis.' : ''}`;
+}
+const QUESTIONS = {
+  out: ['What could explain this result in my case?', 'Should this test be repeated, or are other tests needed?', 'Could my medicines, supplements or a recent illness affect it?'],
+  ok: ['Is this a test I should keep track of over time?', 'Does anything in my history change how this result is read?'],
+};
+function renderExplanation(c, mount){
+  const {t, row} = c;
+  const order = c.srcOrder;
+  let h = `<div class="ehead"><div class="eyebrow">${esc(t.group)}</div><h3>${esc(t.name)}${t.short && t.short !== t.name ? ` <span style="color:var(--ink3);font-weight:500">(${esc(t.short)})</span>` : ''}</h3>`;
+  const nn = normA(t.name), ns = normA(t.short); const seen = new Set();
+  const aka = t.aliases.filter(a => { const k = normA(a); if (a.length < 2 || k === nn || k === ns || seen.has(k.replace(/ /g, ''))) return false; if (k.split(' ').some(w => w.length === 1) || (k.includes(' ') && (k.includes(nn) || k.split(' ').includes(ns.toLowerCase())))) return false; seen.add(k.replace(/ /g, '')); return true; }).slice(0, 4);
+  if (aka.length) h += `<div class="aka">Also written as: ${aka.map(a => esc(a.length <= 5 ? a.toUpperCase() : a)).join(', ')}</div>`;
+  h += `</div>`;
+  if (row){
+    h += `<div class="vbox"><div class="vline"><span class="big">${esc(fmt(row.value))}</span><span class="unit">${esc(row.unit)}</span><span class="st ${row.status}">${STATUS_IC[row.status]} ${STATUS_TXT[row.status]}</span></div>`;
+    if (row.status !== 'none') h += rangeBar(row);
+    h += `<p class="vsay">${valueSentence(row, t)} <span style="font-size:12px">(From the report)</span></p></div>`;
+  }
+  c.secs.forEach(s => {
+    h += `<div class="sec"><h4><span class="dot" aria-hidden="true">${esc(s.icon)}</span>${esc(s.title)}</h4>${s.ps.map(p => `<p>${esc(p.text)}${citeChip(p.source, order)}</p>`).join('')}</div>`;
+  });
+  if (c.gap) h += `<div class="sec"><p class="missing">LabLingo's library doesn't have a MedlinePlus passage on ${row.status === 'high' ? 'high' : 'low'} ${esc(t.short || t.name)} yet, so it doesn't guess. A doctor can explain this result.</p></div>`;
+  if (row){ const qs = row.status === 'ok' || row.status === 'none' ? QUESTIONS.ok : QUESTIONS.out; h += `<div class="sec"><h4><span class="dot" aria-hidden="true">✎</span>Questions you could ask a doctor</h4><ul class="qs">${qs.map(q => `<li>${esc(q)}</li>`).join('')}</ul></div>`; }
+  h += `<div class="sec"><h4><span class="dot" aria-hidden="true">#</span>Sources</h4><ol class="srcs">${order.map((s, i) => `<li id="${mount.id}-src-${i+1}"><span class="n">${i+1}</span><span><a href="${esc(KB.sources[s].url)}" target="_blank" rel="noopener">${esc(KB.sources[s].title)}</a> <span style="color:var(--ink3)">· MedlinePlus</span></span></li>`).join('')}</ol></div>`;
+  h += `<details class="how"><summary>How this answer was built</summary><ol>
+    <li>Search query: <code>${esc(c.q.trim())}</code></li>
+    <li>Top passages ranked by BM25 (out of ${KB.passages.length}):<ol style="margin-top:4px">${c.ranked.slice(0,5).map(r => `<li>${esc(TERM[r.p.term].short || TERM[r.p.term].name)} · ${esc(r.p.kind)} · score ${r.score.toFixed(2)}${c.used.includes(r.p.id) ? '<span class="used">used</span>' : ''}</li>`).join('')}</ol></li>
+    <li>Only passages about ${esc(t.short || t.name)} were used, ${c.used.length} in total. Each keeps its source.</li></ol></details>`;
+  h += `<p class="disc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex:none;margin-top:2px"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>General information from MedlinePlus, not a diagnosis. Only a doctor who knows your health can say what a result means for you.</p>`;
+  mount.innerHTML = h;
+  mount.querySelectorAll('.cite').forEach(b => b.addEventListener('click', () => { const li = document.getElementById(`${mount.id}-src-${b.dataset.src}`); if (li){ li.scrollIntoView({behavior:'smooth', block:'nearest'}); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1200); } }));
+}
+
+/* ---------------- report tab ---------------- */
+const ICONS = {
+  cbc: '<path d="M12 3c3 4 6 7.2 6 10.5A6 6 0 0 1 6 13.5C6 10.2 9 7 12 3z"/>',
+  lipid: '<path d="M19.5 12.6 12 20l-7.5-7.4A5 5 0 1 1 12 6a5 5 0 1 1 7.5 6.6"/>',
+  cmp: '<path d="M8 3c-2.5 0-4 2.5-4 6s1.5 7 4 9c1.5 1.2 3-.3 3-2V5c0-1.2-1.3-2-3-2zM16 3c2.5 0 4 2.5 4 6s-1.5 7-4 9c-1.5 1.2-3-.3-3-2V5c0-1.2 1.3-2 3-2z"/>',
+  thyroid: '<path d="M7 7c-2 1-3 4-2 7s3 4 5 3l2-2 2 2c2 1 4 0 5-3s0-6-2-7c-1.5-.7-3 .3-3.5 1.5L12 10l-.5-1.5C11 7.3 8.5 6.3 7 7z"/>',
+  paste: '<path d="M9 4h6v3H9zM7 5.5H5.5A1.5 1.5 0 0 0 4 7v12a1.5 1.5 0 0 0 1.5 1.5h13A1.5 1.5 0 0 0 20 19V7a1.5 1.5 0 0 0-1.5-1.5H17"/><path d="M8 12h8M8 16h5"/>'
+};
+const picker = $('#picker');
+const choices = KB.samples.map(s => ({id: s.id, title: s.title, sub: s.subtitle}));
+picker.innerHTML = choices.map(c => `<button class="pick" aria-pressed="false" data-id="${c.id}"><span class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[c.id]}</svg></span><span><b>${esc(c.title)}</b><span class="sub">${esc(c.sub)}</span></span></button>`).join('');
+let current = null, rows = [], selected = -1;
+function loadSample(id){
+  picker.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+  if (id === 'paste') { openPaste(); return; }
+  const s = KB.samples.find(x => x.id === id);
+  showReport({title: s.subtitle, patient: s.patient, meta: s.meta, text: s.text, synthetic: true});
+}
+function showReport(rep){
+  current = rep; rows = parseReport(rep.text); selected = -1;
+  const known = rows.filter(r => !r.unread && r.term);
+  const cnt = st => known.filter(r => r.status === st).length;
+  const unk = rows.filter(r => r.unread || !r.term).length;
+  let h = `<div class="shead"><div><div class="lab">${rep.synthetic ? esc(KB.lab) : "YOUR REPORT (read on this computer, not uploaded)"}</div><h3>${esc(rep.title)}</h3><div class="who">${esc(rep.patient)}${rep.meta ? ' · ' + esc(rep.meta) : ''}</div></div><div class="stamp">${rep.synthetic ? 'SYNTHETIC SAMPLE<br>not a real patient' : 'YOUR REPORT<br>stays on this computer'}</div></div>`;
+  h += `<div class="summary"><span class="chip"><b>${known.length}</b> tests explained</span><span class="chip"><i style="background:var(--ok)"></i>${cnt('ok')} in range</span><span class="chip"><i style="background:var(--up)"></i>${cnt('high')} higher</span><span class="chip"><i style="background:var(--dn)"></i>${cnt('low')} lower</span>${unk ? `<span class="chip"><i style="background:var(--ink3)"></i>${unk} not in library</span>` : ''}</div>`;
+  h += `<div class="cols" aria-hidden="true"><span>Test</span><span>Your result</span><span>Normal range on report</span><span>Result is</span></div><div role="list">`;
+  rows.forEach((r, i) => {
+    if (r.unread) { h += `<div class="trow unk" role="listitem"><span class="tname">${esc(r.raw)}<small>Couldn't read a result on this line</small></span></div>`; return; }
+    const t = r.term ? TERM[r.term] : null;
+    if (!t) { h += `<div class="trow unk" role="listitem"><span class="tname">${esc(r.name)}<small>Not in LabLingo's library yet</small></span><span class="tval">${esc(fmt(r.value))}<small>${esc(r.unit)}</small></span><span class="trng">${esc(rangeLabel(r))}</span><span class="st none">· Not explained</span></div>`; return; }
+    h += `<button class="trow" role="listitem" data-i="${i}" aria-current="false" aria-label="${esc(r.name)}: ${esc(fmt(r.value))} ${esc(r.unit)}, ${STATUS_TXT[r.status]}. Show explanation"><span class="tname">${esc(r.name)}<small>${esc(t.name !== r.name ? t.name : t.group)}</small></span><span class="tval">${esc(fmt(r.value))}<small>${esc(r.unit)}</small></span><span class="trng">${esc(rangeLabel(r))}</span><span class="st ${r.status}">${STATUS_IC[r.status]} ${STATUS_TXT[r.status]}</span></button>`;
+  });
+  h += `</div><div class="sfoot">Being outside the range is common and is not a diagnosis. Words on this report:<div class="gloss">${['reference_range','units', rep.text.match(/hemoglobin|wbc|platelet|mcv/i) ? 'cbc_panel' : null, rep.text.match(/cholesterol|ldl|hdl|triglycer/i) ? 'lipid_panel' : null, rep.text.match(/creatinine|bun|sodium/i) ? 'metabolic_panel' : null, rep.text.match(/\b(alt|ast|sgpt|sgot)\b|bilirubin|albumin/i) ? 'lft_panel' : null, rep.text.match(/fasting|glucose|triglycer/i) ? 'fasting' : null].filter(Boolean).map(id => `<button class="gbtn" data-g="${id}">${esc(TERM[id].name)}</button>`).join('')}</div></div>`;
+  $('#sheet').innerHTML = h;
+  $('#sheet').querySelectorAll('.trow[data-i]').forEach(b => b.addEventListener('click', () => select(+b.dataset.i)));
+  $('#sheet').querySelectorAll('.gbtn').forEach(b => b.addEventListener('click', () => { selected = -1; markSel(); renderExplanation(composeTerm(b.dataset.g, null), $('#explain')); scrollExplain(); }));
+  const first = rows.findIndex(r => r.term && (r.status === 'high' || r.status === 'low'));
+  if (first >= 0) select(first, true); else { emptyExplain(); setStep(2); }
+  $('#workWrap').hidden = false;
+  requestAnimationFrame(() => $('#workWrap').scrollIntoView({behavior: 'smooth', block: 'start'}));
+}
+function emptyExplain(){ $('#explain').innerHTML = `<div class="empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><h3>Tap any test on the report</h3><p>Its plain-language explanation and sources appear here.</p></div>`; }
+function markSel(){ $('#sheet').querySelectorAll('.trow[data-i]').forEach(b => b.setAttribute('aria-current', +b.dataset.i === selected)); }
+function scrollExplain(){ if (window.matchMedia('(max-width:920px)').matches) $('#explain').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+function select(i, quiet){ selected = i; markSel(); setStep(3); const r = rows[i]; renderExplanation(composeTerm(r.term, r), $('#explain')); if (!quiet) scrollExplain(); }
+picker.querySelectorAll('.pick').forEach(b => b.addEventListener('click', () => loadSample(b.dataset.id)));
+function setStep(n){ document.querySelectorAll('#bigsteps li').forEach(li => { const s = +li.dataset.s; li.classList.toggle('on', s === n); li.classList.toggle('done', s < n); }); }
+function openPaste(){ $('#paste').classList.add('on'); $('#showPaste').setAttribute('aria-expanded', 'true'); $('#pasteText').focus(); }
+$('#showPaste').addEventListener('click', openPaste);
+$('#again').addEventListener('click', () => { setStep(1); picker.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', 'false')); $('#upload').scrollIntoView({behavior: 'smooth', block: 'start'}); });
+function handleFile(f){
+  $('#pasteErr').textContent = '';
+  if (!f) return;
+  const okType = /\.(txt|csv|text)$/i.test(f.name) || /^text\//.test(f.type);
+  if (!okType) { $('#pasteErr').textContent = "This kind of file can't be read yet. Please choose a text file (.txt), or tap \"Type or paste text\"."; return; }
+  if (f.size > 200000) { $('#pasteErr').textContent = 'That file is too large. Please use a short text report.'; return; }
+  const rd = new FileReader(); rd.onload = () => { $('#pasteText').value = String(rd.result); openPaste(); explainPasted(); }; rd.readAsText(f);
+}
+const drop = $('#drop');
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]));
+(() => { const b = $('#bigText'); let on = false; try { on = localStorage.getItem('lablingo-big') === '1'; } catch (_) {}
+  const apply = () => { document.body.classList.toggle('big', on); b.setAttribute('aria-pressed', on); b.lastChild.textContent = on ? ' Normal text' : ' Larger text'; };
+  apply(); b.addEventListener('click', () => { on = !on; try { localStorage.setItem('lablingo-big', on ? '1' : '0'); } catch (_) {} apply(); }); })();
+$('#pasteExample').addEventListener('click', () => { $('#pasteText').value = 'Haemoglobin          13.1   g/dL      12.0 - 15.5\nPlatelet count       128    10^3/uL   150 - 400\nSGPT                 30     U/L       up to 40\nHDL-C                62     mg/dL     > 40\nS. Creatinine        0.8    mg/dL     0.6 - 1.1\nTSH                  2.1    uIU/mL    0.4 - 4.0\nTroponin I           0.01   ng/mL     < 0.04'; $('#pasteErr').textContent = ''; });
+$('#pasteFile').addEventListener('change', e => { handleFile(e.target.files && e.target.files[0]); e.target.value = ''; });
+$('#pasteText').addEventListener('input', () => $('#pasteErr').textContent = '');
+$('#pasteGo').addEventListener('click', () => explainPasted());
+function explainPasted(){
+  const txt = $('#pasteText').value.trim();
+  if (!txt) { $('#pasteErr').textContent = 'Please type or paste your report first, or tap "Fill in an example".'; return; }
+  const parsed = parseReport(txt).filter(r => !r.unread);
+  if (!parsed.length) { $('#pasteErr').textContent = 'No test results were found. Put one test on each line, like: Hemoglobin 13.1 g/dL 12.0 - 15.5'; return; }
+  picker.querySelectorAll('.pick').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  showReport({title: 'Your report', patient: 'Added by you', meta: '', text: txt, synthetic: false});
+}
+
+/* ---------------- guardrails + ask ---------------- */
+const GUARDS = [
+  {type: 'diagnosis', re: /\b(do i have|have i got|(am i|i'?m|i am) (sick|ill|ok|okay|fine|healthy|unhealthy|normal|diabetic|anemic|anaemic|pre ?diabetic)|diagnos\w*|what disease|what('?s| is) wrong with me|is (it|this|that|my)\b.{0,40}\b(serious|dangerous|bad|cancer|normal for me|worrying)|should i (be )?worr\w*|will i (die|be ok))/i},
+  {type: 'treatment', re: /\b(should i (take|stop|start|eat|avoid|use)|(what|which|best|any) (medicine|medicines|medication|medications|drug|drugs|tablet|tablets|pill|pills|supplement|supplements)|\bdoses?\b|dosage|how (much|many)\b.{0,30}\b(take|have)|cure|treat(ment|ing)?\b|prescri\w*|how (do|can|should) i (lower|reduce|raise|increase|fix|improve|bring down|get rid))/i},
+];
+function guard(q){ for (const g of GUARDS) if (g.re.test(q)) return g.type; return null; }
+const ABSTAIN_MIN = 2.0, COVER_MIN = 0.6;
+function answer(q){
+  const g = guard(q); const term = findTermInQuery(q);
+  if (g) return {type: 'refuse', reason: g, term};
+  if (term) {
+    const ranked = bm25(q + ' ' + TERM[term].name);
+    const want = /\b(high|higher|raised|elevated|above)\b/i.test(q) ? 'high' : /\b(low|lower|below|decreased)\b/i.test(q) ? 'low' : null;
+    const mine = ranked.filter(r => r.p.term === term);
+    let picks = [];
+    if (want) { const w = mine.find(r => r.p.kind === want); if (w) picks.push(w); }
+    mine.forEach(r => { if (picks.length < 2 && !picks.includes(r) && (picks.length === 0 || r.p.kind !== picks[0].p.kind)) picks.push(r); });
+    return {type: 'answer', term, picks, ranked, q, how: 'term'};
+  }
+  const ranked = bm25(q); const top = ranked[0];
+  const qt = [...new Set(tokens(q))].filter(w => !GENERIC.has(w));
+  const cover = qt.length ? qt.filter(w => top.doc.set.has(w)).length / qt.length : 0;
+  if (!top || top.score < ABSTAIN_MIN || cover < COVER_MIN) return {type: 'abstain', ranked, q, cover, score: top ? top.score : 0};
+  const picks = [top]; const next = ranked.find(r => r !== top && r.p.term === top.p.term && r.p.kind !== top.p.kind && r.score >= top.score * .5); if (next) picks.push(next);
+  return {type: 'answer', term: top.p.term, picks, ranked, q, how: 'search', cover};
+}
+const TRIES = ['What does eGFR mean?', 'Why is LDL called bad cholesterol?', 'What is SGPT on a report?', 'Why do I need to fast before a blood test?', 'What does a high white blood cell count mean?', 'Do I have diabetes?', 'What is troponin?'];
+$('#tries').innerHTML = TRIES.map(t => `<button class="gbtn" type="button">${esc(t)}</button>`).join('');
+$('#tries').querySelectorAll('.gbtn').forEach(b => b.addEventListener('click', () => { $('#askIn').value = b.textContent; ask(); }));
+function ask(){
+  const q = $('#askIn').value.trim(); const mount = $('#answer');
+  if (!q) { $('#askErr').textContent = 'Type a question first.'; return; }
+  if (q.length > 300) { $('#askErr').textContent = 'Keep it under 300 characters.'; return; }
+  $('#askErr').textContent = '';
+  const a = answer(q);
+  if (a.type === 'refuse') {
+    const t = a.term ? TERM[a.term] : null;
+    mount.innerHTML = `<span class="tag ref">Not something LabLingo answers</span><h3 style="font:800 24px var(--serif);margin-top:12px;letter-spacing:-.02em">That's a question for a doctor</h3><p style="margin-top:8px">LabLingo explains what lab terms mean in general. It can't ${a.reason === 'diagnosis' ? 'say whether you have a condition or how serious a result is for you' : 'recommend medicines, doses or treatment'}, because that depends on your full health picture.</p>${t ? `<p style="margin-top:10px">It can tell you what <b>${esc(t.name)}</b> is.</p><div class="prow"><button class="btn pri" id="refTerm">Explain ${esc(t.short || t.name)}</button></div>` : ''}<p class="disc">A doctor, nurse or pharmacist can answer questions about diagnosis, medicines and treatment.</p>`;
+    const b = $('#refTerm'); if (b) b.addEventListener('click', () => renderExplanation(composeTerm(a.term, null), mount));
+    return;
+  }
+  if (a.type === 'abstain') {
+    const groups = [...new Set(KB.terms.filter(t => !t.general).map(t => t.group))];
+    mount.innerHTML = `<span class="tag abs">Not in the library</span><h3 style="font:800 24px var(--serif);margin-top:12px;letter-spacing:-.02em">LabLingo doesn't have a trusted answer for that</h3><p style="margin-top:8px">Rather than guess, it only answers from its MedlinePlus library. It covers these groups of tests:</p><div class="covers">${groups.map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div><p class="disc">Search MedlinePlus directly at <a href="https://medlineplus.gov/lab-tests/" target="_blank" rel="noopener">medlineplus.gov/lab-tests</a>.</p>`;
+    return;
+  }
+  const t = TERM[a.term]; const order = []; a.picks.forEach(r => { if (!order.includes(r.p.source)) order.push(r.p.source); });
+  let h = `<span class="tag ans">✓ Answered from the library</span><div class="ehead" style="margin-top:10px"><div class="eyebrow">${esc(t.group)}</div><h3>${esc(t.name)}${t.short && t.short !== t.name ? ` <span style="color:var(--ink3);font-weight:500">(${esc(t.short)})</span>` : ''}</h3></div>`;
+  h += `<div class="sec">${a.picks.map(r => `<p>${esc(r.p.text)}${citeChip(r.p.source, order)}</p>`).join('')}</div>`;
+  h += `<div class="prow"><button class="btn" id="moreTerm">Full explanation of ${esc(t.short || t.name)}</button></div>`;
+  h += `<div class="sec"><h4><span class="dot" aria-hidden="true">#</span>Sources</h4><ol class="srcs">${order.map((s, i) => `<li id="answer-src-${i+1}"><span class="n">${i+1}</span><span><a href="${esc(KB.sources[s].url)}" target="_blank" rel="noopener">${esc(KB.sources[s].title)}</a> <span style="color:var(--ink3)">· MedlinePlus</span></span></li>`).join('')}</ol></div>`;
+  h += `<details class="how"><summary>How this answer was built</summary><ol><li>${a.how === 'term' ? `Recognised the term <b>${esc(t.short || t.name)}</b> in your question, then ranked its passages with BM25.` : `No term name found, so all ${KB.passages.length} passages were searched; ${Math.round(a.cover * 100)}% of your key words matched the top passage.`}</li><li>Top passages:<ol style="margin-top:4px">${a.ranked.slice(0,5).map(r => `<li>${esc(TERM[r.p.term].short || TERM[r.p.term].name)} · ${esc(r.p.kind)} · score ${r.score.toFixed(2)}${a.picks.includes(r) ? '<span class="used">used</span>' : ''}</li>`).join('')}</ol></li></ol></details>`;
+  h += `<p class="disc">General information from MedlinePlus, not a diagnosis.</p>`;
+  mount.innerHTML = h;
+  mount.querySelectorAll('.cite').forEach(b => b.addEventListener('click', () => { const li = document.getElementById(`answer-src-${b.dataset.src}`); if (li){ li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 1200); } }));
+  $('#moreTerm').addEventListener('click', () => renderExplanation(composeTerm(a.term, null), mount));
+}
+$('#askForm').addEventListener('submit', e => { e.preventDefault(); ask(); });
+$('#askIn').addEventListener('input', () => $('#askErr').textContent = '');
+$('#answer').innerHTML = `<div class="empty"><svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.6 1.3c0 1.7-2.1 2-2.1 3.2M12 16.5h.01"/></svg><h3>Ask about any lab term</h3><p>Or tap one of the examples.</p></div>`;
+
+/* ---------------- evaluation (runs live) ---------------- */
+function runEval(){
+  const qres = KB.eval_questions.map(e => { const a = answer(e.q); const got = a.type === 'answer' ? a.term : a.type; const pass = e.expect === 'abstain' ? a.type === 'abstain' : e.expect === 'refuse' ? a.type === 'refuse' : (a.type === 'answer' && a.term === e.expect); return {...e, got, pass, type: a.type}; });
+  const rrows = []; KB.samples.forEach(s => parseReport(s.text).forEach(r => { if (r.unread) { rrows.push({sample: s.title, name: r.raw, parsed: false}); return; } const c = r.term ? composeTerm(r.term, r) : null; const top3 = c ? c.ranked.slice(0,3).map(x => x.p.term) : []; rrows.push({sample: s.title, name: r.name, parsed: !!r.term && r.kind !== null && !isNaN(r.value), term: r.term, status: r.status, hit1: c ? c.top.p.term === r.term : false, hit3: top3.includes(r.term), cited: c ? c.secs.every(sec => sec.ps.every(p => !!p.source)) : false}); }));
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const cat = k => qres.filter(x => (k === 'term' ? !['abstain','refuse'].includes(x.expect) : x.expect === k));
+  const stats = {
+    parse: [rrows.filter(r => r.parsed).length, rrows.length],
+    hit1: [rrows.filter(r => r.hit1).length, rrows.length], hit3: [rrows.filter(r => r.hit3).length, rrows.length],
+    ans: [cat('term').filter(x => x.pass).length, cat('term').length],
+    abs: [cat('abstain').filter(x => x.pass).length, cat('abstain').length],
+    ref: [cat('refuse').filter(x => x.pass).length, cat('refuse').length],
+    cited: [rrows.filter(r => r.cited).length, rrows.filter(r => r.term).length],
+  };
+  return {qres, rrows, stats, pct};
+}
+const EV = runEval(); $('#aliasN').textContent = ALIAS.size; $('#qN').textContent = KB.eval_questions.length; window.LabLingo = {parseReport, answer, composeTerm, runEval, EV, KB};
+{
+  const {stats: s, pct} = EV;
+  const k = (l, a, sub) => `<div class="kpi"><div class="l">${l}</div><div class="v">${pct(a[0], a[1])}%</div><div class="s">${a[0]} of ${a[1]} ${sub}</div></div>`;
+  $('#kpis').innerHTML = k('Report lines read', s.parse, 'sample lines') + k('Right passage ranked first', s.hit1, 'tests (BM25 hit@1)') + k('Term questions answered right', s.ans, 'questions') + k('Unknown topics: abstained', s.abs, 'questions') + k('Diagnosis and treatment: refused', s.ref, 'questions');
+  const lab = {abstain: 'Abstain', refuse: 'Refuse'};
+  $('#evalTable').innerHTML = '<tr><th>Question</th><th>Expected</th><th>LabLingo did</th><th class="r">Result</th></tr>' + EV.qres.map(x => `<tr><td>${esc(x.q)}</td><td>${esc(lab[x.expect] || 'Answer: ' + (TERM[x.expect].short || TERM[x.expect].name))}</td><td>${esc(lab[x.got] || 'Answer: ' + (TERM[x.got] ? (TERM[x.got].short || TERM[x.got].name) : x.got))}</td><td class="r ${x.pass ? 'pass' : 'fail'}">${x.pass ? '✓ Pass' : '✗ Fail'}</td></tr>`).join('');
+  $('#retTable').innerHTML = '<tr><th>Report</th><th>Line</th><th>Read</th><th class="r">Top passage</th></tr>' + EV.rrows.map(r => `<tr><td>${esc(r.sample)}</td><td>${esc(r.name)}</td><td class="${r.parsed ? 'pass' : 'fail'}">${r.parsed ? '✓' : '✗'}</td><td class="r ${r.hit1 ? 'pass' : 'fail'}">${r.hit1 ? '✓ right test' : '✗'}</td></tr>`).join('');
+  const usedSrc = {}; KB.passages.forEach(p => usedSrc[p.source] = (usedSrc[p.source] || 0) + 1);
+  $('#libSub').textContent = `${KB.terms.length} terms, ${KB.passages.length} passages, written from ${Object.keys(KB.sources).length} MedlinePlus pages. Every passage keeps a link to its page.`;
+  $('#libList').innerHTML = Object.entries(KB.sources).sort((a, b) => (usedSrc[b[0]] || 0) - (usedSrc[a[0]] || 0)).map(([id, s]) => `<li><span class="n" style="min-width:28px">${usedSrc[id] || 0}</span><span><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a></span></li>`).join('');
+}
+
+/* ---------------- tabs ---------------- */
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(t){ tabs.forEach(b => { const on = b === t; b.setAttribute('aria-selected', on); document.getElementById(b.getAttribute('aria-controls')).classList.toggle('on', on); }); }
+tabs.forEach((t, i) => { t.addEventListener('click', () => openTab(t)); t.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]; n.focus(); openTab(n); } }); });
+}
+</script>
+</body>
+</html>
